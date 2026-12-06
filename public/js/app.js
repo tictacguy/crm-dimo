@@ -1,7 +1,9 @@
 import { html, render, useState, useEffect, useMemo } from '/vendor/preact.js';
-import { Icon, Toasts, norm, initials, fdate } from './ui.js';
+import { Icon, Toasts, norm, initials, fdate, today } from './ui.js';
 import { useData, load, useRoute, go, derived } from './store.js';
-import { STATI_PRATICA } from './calc.js';
+import { STATI_PRATICA, daRichiamare } from './calc.js';
+import { Assistente, ASSISTENTE_ATTIVO } from './assistente.js';
+import { Analisi } from './pages/analisi.js';
 import { Dashboard } from './pages/dashboard.js';
 import { Pratiche } from './pages/pratiche.js';
 import { Clienti } from './pages/clienti.js';
@@ -12,10 +14,10 @@ import { Preventivatore } from './pages/preventivatore.js';
 import { Impostazioni } from './pages/impostazioni.js';
 
 const NAV = [
-  [{ id: '', label: 'Dashboard', icon: 'grid' }, { id: 'pratiche', label: 'Pratiche', icon: 'file' }, { id: 'clienti', label: 'Clienti & Lead', icon: 'users' }, { id: 'calendario', label: 'Calendario', icon: 'calendar' }, { id: 'obiettivi', label: 'Obiettivi', icon: 'target' }],
+  [{ id: '', label: 'Dashboard', icon: 'grid' }, { id: 'pratiche', label: 'Pratiche', icon: 'file' }, { id: 'clienti', label: 'Clienti & Lead', icon: 'users' }, { id: 'calendario', label: 'Calendario', icon: 'calendar' }, { id: 'obiettivi', label: 'Obiettivi', icon: 'target' }, { id: 'analisi', label: 'Analisi provvigioni', icon: 'pie' }],
   [{ id: 'banche', label: 'Banche', icon: 'bank' }, { id: 'preventivatore', label: 'Preventivatore', icon: 'calc' }, { id: 'impostazioni', label: 'Impostazioni', icon: 'settings' }],
 ];
-const PAGES = { '': Dashboard, pratiche: Pratiche, clienti: Clienti, calendario: Calendario, obiettivi: Obiettivi, banche: Banche, preventivatore: Preventivatore, impostazioni: Impostazioni };
+const PAGES = { '': Dashboard, pratiche: Pratiche, clienti: Clienti, calendario: Calendario, obiettivi: Obiettivi, analisi: Analisi, banche: Banche, preventivatore: Preventivatore, impostazioni: Impostazioni };
 
 function SearchPalette({ onClose }) {
   const data = useData();
@@ -56,7 +58,8 @@ function SearchPalette({ onClose }) {
 function Sidebar({ current, onSearch, open, onNav }) {
   const data = useData();
   const nome = data.settings.nome_utente || 'Utente';
-  const oggi = new Date().toISOString().slice(0, 10);
+  const oggi = today();
+  const richiami = data.clienti.filter((c) => daRichiamare(c, oggi)).length;
   const daFare = data.attivita.filter((a) => !a.completata && a.data <= oggi).length + data.clienti.filter((c) => c.follow_up && c.follow_up <= oggi && !['non_interessato', 'chiuso_perso'].includes(c.stato)).length;
   return html`<nav class=${`sidebar ${open ? 'open' : ''}`} aria-label="Navigazione principale">
     <div class="brand"><div class="logo">D</div><div><strong>DIMO CRM</strong><small>Leasing & NLT</small></div></div>
@@ -65,6 +68,7 @@ function Sidebar({ current, onSearch, open, onNav }) {
       ${group.map((n) => html`<a href=${`#/${n.id}`} onClick=${onNav} class=${`nav-item ${current === n.id ? 'active' : ''}`} aria-current=${current === n.id ? 'page' : undefined}>
         <${Icon} name=${n.icon} />${n.label}
         ${n.id === 'calendario' && daFare > 0 && html`<span class="count" title="Attività e follow-up in scadenza">${daFare}</span>`}
+        ${n.id === 'clienti' && richiami > 0 && html`<span class="count" title="Clienti da richiamare (fermi da 3 settimane)">${richiami}</span>`}
       </a>`)}
     </div>`)}
     <div class="side-foot">
@@ -79,6 +83,7 @@ function App() {
   const [search, setSearch] = useState(false);
   const [menu, setMenu] = useState(false);
   const [error, setError] = useState(null);
+  const [assistente, setAssistente] = useState(false);
   useEffect(() => { load().catch((e) => setError(e.message)); }, []);
   useEffect(() => {
     const onKey = (e) => {
@@ -98,6 +103,8 @@ function App() {
       <button class="icon-btn menu-btn" onClick=${() => setMenu(!menu)} aria-label="Menu"><${Icon} name="menu" /></button>
       <${Page} parts=${parts} query=${query} />
     </main>
+    ${ASSISTENTE_ATTIVO && html`<button class="btn assistant-btn" onClick=${() => setAssistente(true)}><${Icon} name="sparkles" />Assistente</button>`}
+    ${assistente && html`<${Assistente} onClose=${() => setAssistente(false)} />`}
     ${search && html`<${SearchPalette} onClose=${() => setSearch(false)} />`}
     <${Toasts} />
   </div>`;

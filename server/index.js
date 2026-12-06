@@ -1,21 +1,34 @@
 import http from 'node:http';
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDb, TABLES, clean, insert, update, transaction, loadAll, replaceAll, setSettings, getSettings, backupTo, ValidationError } from './db.js';
 import { parseWorkbook } from './importer.js';
 import { exportWorkbook } from './exporter.js';
+import { logEvento, diffTesto, praticaNome, oggiItalia } from './eventi.js';
+import { ask, assistantConfigured, assistantModel } from './assistant.js';
+import { createUpdater, RESTART_CODE } from './updater.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+// In sviluppo legge il file .env (in Docker le variabili arrivano da docker-compose).
+try { process.loadEnvFile(path.join(ROOT, '.env')); } catch { /* .env assente */ }
 const PUBLIC = path.join(ROOT, 'public');
 const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(ROOT, 'data'));
 const BACKUP_DIR = path.join(DATA_DIR, 'backups');
+const ALLEGATI_DIR = path.join(DATA_DIR, 'allegati');
+const MAX_ALLEGATO = 25 * 1024 * 1024;
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
 // Protezione DNS-rebinding: accetta solo questi Host (impostare ALLOWED_HOSTS=* per disattivare).
 const ALLOWED_HOSTS = (process.env.ALLOWED_HOSTS || 'localhost,127.0.0.1,[::1]').split(',').map((h) => h.trim().toLowerCase());
 
 const db = openDb(path.join(DATA_DIR, 'crm.sqlite'));
+const updater = createUpdater({
+  appDir: ROOT,
+  dataDir: DATA_DIR,
+  beforeApply: () => backupTo(db, path.join(BACKUP_DIR, `pre-update-${stamp()}.sqlite`)).then(() => pruneBackups('pre-update-', 5)),
+});
 
 const VENDOR = { '/vendor/preact.js': path.join(ROOT, 'node_modules/htm/preact/standalone.module.js') };
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json' };
@@ -65,6 +78,7 @@ async function readJson(req) {
   }
 }
 
+const fmtDate = (d) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}` : '');
 const stamp = () => new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
 
 function pruneBackups(prefix, keep) {
@@ -88,35 +102,134 @@ function savePratica(body, id) {
   const { extra, ...fields } = body;
   return transaction(db, () => {
     const row = clean('pratiche', fields, !!id);
+    const before = id ? db.prepare('SELECT * FROM pratiche WHERE id = ?').get(id) : null;
     if (id) {
-      if (!db.prepare('SELECT 1 FROM pratiche WHERE id = ?').get(id)) throw new HttpError(404, 'Pratica non trovata');
+      if (!before) throw new HttpError(404, 'Pratica non trovata');
       update(db, 'pratiche', id, row);
     } else {
       id = insert(db, 'pratiche', row);
     }
+    const after = db.prepare('SELECT * FROM pratiche WHERE id = ?').get(id);
+    const diff = before ? diffTesto('pratiche', before, row) : '';
+    if (!before) logEvento(db, { cliente_id: after.cliente_id, pratica_id: id, tipo: 'pratica', testo: `Pratica creata: ${praticaNome(after)}` });
+    else if (diff) logEvento(db, { cliente_id: after.cliente_id, pratica_id: id, tipo: 'pratica', testo: `Pratica ${praticaNome(after)} · ${diff}` });
     if (Array.isArray(extra)) {
       db.prepare('DELETE FROM pratica_extra WHERE pratica_id = ?').run(id);
       for (const e of extra) insert(db, 'pratica_extra', clean('pratica_extra', { ...e, pratica_id: id }));
     }
     return {
-      pratica: db.prepare('SELECT * FROM pratiche WHERE id = ?').get(id),
+      pratica: after,
       extra: db.prepare('SELECT * FROM pratica_extra WHERE pratica_id = ?').all(id),
+      cliente: clienteRow(after.cliente_id),
     };
   });
+}
+
+const clienteRow = (id) => (id ? db.prepare('SELECT * FROM clienti WHERE id = ?').get(id) ?? null : null);
+
+/** Nome file sicuro da mostrare/scaricare (niente percorsi o caratteri di controllo). */
+const safeName = (s) => (String(s || '').replace(/[\u0000-\u001f\u007f/\\]+/g, '_').trim().slice(0, 200) || 'file');
+
+async function allegati(req, res, url, id) {
+  const m = req.method;
+  if (m === 'POST' && id === undefined) {
+    const clienteId = Number(url.searchParams.get('cliente_id'));
+    if (!clienteRow(clienteId)) throw new HttpError(404, 'Cliente non trovato');
+    const nome = safeName(decodeURIComponent(req.headers['x-filename'] || ''));
+    const buf = await readBody(req, MAX_ALLEGATO);
+    if (!buf.length) throw new ValidationError('File vuoto');
+    fs.mkdirSync(ALLEGATI_DIR, { recursive: true });
+    const file = crypto.randomUUID();
+    fs.writeFileSync(path.join(ALLEGATI_DIR, file), buf);
+    const mime = String(req.headers['content-type'] || 'application/octet-stream').slice(0, 100);
+    const newId = Number(db.prepare('INSERT INTO allegati (cliente_id, nome, mime, dimensione, file, creato) VALUES (?, ?, ?, ?, ?, ?)').run(clienteId, nome, mime, buf.length, file, new Date().toISOString()).lastInsertRowid);
+    logEvento(db, { cliente_id: clienteId, tipo: 'allegato', testo: `Allegato aggiunto: ${nome}` });
+    const row = db.prepare('SELECT id, cliente_id, nome, mime, dimensione, creato FROM allegati WHERE id = ?').get(newId);
+    return send(res, 201, { allegato: row, cliente: clienteRow(clienteId) });
+  }
+  const row = id !== undefined ? db.prepare('SELECT * FROM allegati WHERE id = ?').get(id) : null;
+  if (!row) throw new HttpError(404, 'Allegato non trovato');
+  if (m === 'GET') {
+    const full = path.join(ALLEGATI_DIR, row.file);
+    if (!fs.existsSync(full)) throw new HttpError(404, 'File non trovato sul disco');
+    const ascii = row.nome.replace(/[^\x20-\x7e]/g, '_').replace(/"/g, '');
+    res.writeHead(200, {
+      ...SECURITY_HEADERS,
+      'Content-Type': 'application/octet-stream',
+      'Content-Length': fs.statSync(full).size,
+      'Content-Disposition': `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(row.nome)}`,
+      'Cache-Control': 'no-store',
+    });
+    return fs.createReadStream(full).pipe(res);
+  }
+  if (m === 'DELETE') {
+    db.prepare('DELETE FROM allegati WHERE id = ?').run(id);
+    fs.rmSync(path.join(ALLEGATI_DIR, row.file), { force: true });
+    logEvento(db, { cliente_id: row.cliente_id, tipo: 'allegato', testo: `Allegato rimosso: ${row.nome}` });
+    return send(res, 200, { ok: true, cliente: clienteRow(row.cliente_id) });
+  }
+  throw new HttpError(405, 'Metodo non consentito');
 }
 
 async function api(req, res, url) {
   const parts = url.pathname.split('/').filter(Boolean).slice(1); // dopo "api"
   const [resource, idRaw] = parts;
-  const id = idRaw !== undefined ? Number(idRaw) : undefined;
-  if (idRaw !== undefined && !Number.isInteger(id)) throw new HttpError(400, 'ID non valido');
+  const id = /^\d+$/.test(idRaw ?? '') ? Number(idRaw) : undefined;
+  if (idRaw !== undefined && id === undefined && resource !== 'update') throw new HttpError(400, 'ID non valido');
   const m = req.method;
 
   // Le richieste che modificano dati devono avere l'header custom: un sito esterno non può inviarlo senza CORS (anti-CSRF).
   if (m !== 'GET' && req.headers['x-crm'] !== '1') throw new HttpError(403, 'Richiesta non autorizzata');
 
-  if (resource === 'health' && m === 'GET') return send(res, 200, { ok: true });
+  if (resource === 'health' && m === 'GET') return send(res, 200, { ok: true, sha: updater.status().running.sha });
   if (resource === 'data' && m === 'GET') return send(res, 200, loadAll(db));
+
+  if (resource === 'allegati') return allegati(req, res, url, id);
+
+  if (resource === 'eventi') {
+    if (m === 'GET') {
+      const cid = Number(url.searchParams.get('cliente_id'));
+      return send(res, 200, db.prepare('SELECT * FROM eventi WHERE cliente_id = ? ORDER BY ts DESC, id DESC LIMIT 300').all(cid));
+    }
+    if (m === 'POST') {
+      const { cliente_id, tipo, testo } = await readJson(req);
+      if (!clienteRow(cliente_id)) throw new HttpError(404, 'Cliente non trovato');
+      if (!['chiamata', 'nota'].includes(tipo)) throw new ValidationError('Tipo evento non valido');
+      const t = String(testo ?? '').trim().slice(0, 2000);
+      logEvento(db, { cliente_id, tipo, testo: tipo === 'chiamata' ? `Chiamata effettuata${t ? `: ${t}` : ''}` : t || 'Nota' });
+      return send(res, 201, { cliente: clienteRow(cliente_id) });
+    }
+  }
+
+  if (resource === 'assistente') {
+    if (m === 'GET') return send(res, 200, { configured: assistantConfigured(), model: assistantModel });
+    if (m === 'POST') {
+      const { messages } = await readJson(req);
+      try {
+        return send(res, 200, await ask(db, messages));
+      } catch (e) {
+        if (e.status) throw e;
+        console.error('Assistente:', e.message);
+        throw new HttpError(502, e.name === 'TimeoutError' ? 'Il servizio AI non ha risposto in tempo' : e.message);
+      }
+    }
+  }
+
+  if (resource === 'update') {
+    if (m === 'GET') {
+      const st = updater.status();
+      const stale = !st.checkedAt || Date.now() - Date.parse(st.checkedAt) > 30 * 60 * 1000;
+      return send(res, 200, stale ? await updater.check() : st);
+    }
+    if (m === 'POST' && idRaw === 'check') return send(res, 200, await updater.check());
+    if (m === 'POST' && idRaw === undefined) {
+      const r = await updater.apply();
+      send(res, 200, { ok: true, ...r });
+      // Il launcher rilancia il server sulla nuova versione.
+      setTimeout(() => server.close(() => { db.close(); process.exit(RESTART_CODE); }), 300);
+      return;
+    }
+  }
 
   if (resource === 'settings' && m === 'PUT') {
     setSettings(db, await readJson(req));
@@ -170,22 +283,44 @@ async function api(req, res, url) {
   }
 
   if (TABLES[resource] && resource !== 'pratica_extra') {
+    const get = (rid) => db.prepare(`SELECT * FROM ${resource} WHERE id = ?`).get(rid);
     if (m === 'POST' && id === undefined) {
-      const newId = insert(db, resource, clean(resource, await readJson(req)));
-      return send(res, 201, db.prepare(`SELECT * FROM ${resource} WHERE id = ?`).get(newId));
+      const row = clean(resource, await readJson(req));
+      if (resource === 'clienti') row.ultimo_aggiornamento = oggiItalia();
+      const created = get(insert(db, resource, row));
+      if (resource === 'clienti') logEvento(db, { cliente_id: created.id, tipo: 'modifica', testo: 'Cliente creato' });
+      if (resource === 'attivita') logEvento(db, { cliente_id: created.cliente_id, tipo: 'attivita', testo: `Attività pianificata per il ${fmtDate(created.data)}: ${created.titolo}` });
+      return send(res, 201, resource === 'clienti' ? clienteRow(created.id) : created);
     }
-    if (id !== undefined && !db.prepare(`SELECT 1 FROM ${resource} WHERE id = ?`).get(id)) throw new HttpError(404, 'Elemento non trovato');
+    const before = id !== undefined ? get(id) : null;
+    if (id !== undefined && !before) throw new HttpError(404, 'Elemento non trovato');
+    if (m === 'GET' && id !== undefined) return send(res, 200, before);
     if (m === 'PUT' && id !== undefined) {
-      update(db, resource, id, clean(resource, await readJson(req), true));
-      return send(res, 200, db.prepare(`SELECT * FROM ${resource} WHERE id = ?`).get(id));
+      const row = clean(resource, await readJson(req), true);
+      delete row.ultimo_aggiornamento; // gestita dal server
+      update(db, resource, id, row);
+      const after = get(id);
+      if (resource === 'clienti') {
+        const diff = diffTesto('clienti', before, row);
+        if (diff) logEvento(db, { cliente_id: id, tipo: 'modifica', testo: diff });
+      }
+      if (resource === 'attivita' && after.cliente_id) {
+        const testo = before.completata !== after.completata ? `Attività ${after.completata ? 'completata' : 'riaperta'}: ${after.titolo}` : `Attività modificata: ${after.titolo}`;
+        logEvento(db, { cliente_id: after.cliente_id, tipo: 'attivita', testo });
+      }
+      return send(res, 200, resource === 'clienti' ? clienteRow(id) : after);
     }
     if (m === 'DELETE' && id !== undefined) {
+      const files = resource === 'clienti' ? db.prepare('SELECT file FROM allegati WHERE cliente_id = ?').all(id) : [];
       try {
         db.prepare(`DELETE FROM ${resource} WHERE id = ?`).run(id);
       } catch (e) {
         if (/FOREIGN KEY/i.test(e.message)) throw new HttpError(409, 'Impossibile eliminare: ci sono pratiche collegate a questo cliente');
         throw e;
       }
+      for (const f of files) fs.rmSync(path.join(ALLEGATI_DIR, f.file), { force: true });
+      if (resource === 'pratiche') logEvento(db, { cliente_id: before.cliente_id, tipo: 'pratica', testo: `Pratica eliminata: ${praticaNome(before)}` });
+      if (resource === 'attivita' && before.cliente_id) logEvento(db, { cliente_id: before.cliente_id, tipo: 'attivita', testo: `Attività eliminata: ${before.titolo}` });
       return send(res, 200, { ok: true });
     }
   }
@@ -229,6 +364,8 @@ server.listen(PORT, HOST, () => {
   console.log(`CRM avviato su http://localhost:${PORT} (dati in ${DATA_DIR})`);
   autoBackup();
   setInterval(autoBackup, 24 * 60 * 60 * 1000).unref();
+  setTimeout(() => updater.check(), 10000).unref();
+  setInterval(() => updater.check(), 6 * 60 * 60 * 1000).unref();
 });
 
 const shutdown = () => server.close(() => { db.close(); process.exit(0); });

@@ -2,12 +2,20 @@
 
 export const n = (v, d = 0) => (v === null || v === undefined || v === '' || Number.isNaN(Number(v)) ? d : Number(v));
 
+/** Esito della pratica. "Conclusa" = firmata; bocciata e persa escono dalla pipeline. */
 export const STATI_PRATICA = {
   in_attesa: 'In attesa',
   in_elaborazione: 'In elaborazione',
-  conclusa: 'Conclusa',
+  approvata: 'Approvata',
+  conclusa: 'Conclusa (firmata)',
+  bocciata: 'Bocciata',
   persa: 'Persa',
 };
+export const isKO = (p) => p.stato === 'persa' || p.stato === 'bocciata';
+export const isAttiva = (p) => ['in_attesa', 'in_elaborazione', 'approvata'].includes(p.stato);
+
+/** Banche dove la % provvigione è già al livello Mercurio (es. 1000 → 700). */
+export const livelloPerBanca = (banca) => (/ifis/i.test(banca || '') ? 'mercurio' : 'uninet');
 
 export const STATI_CLIENTE = {
   cold_call: 'Cold call',
@@ -52,6 +60,9 @@ export function calcPratica(p, extras = []) {
     return { ...e, mercurio: m, agente: m * qa };
   });
   const extraAgente = extra.reduce((s, e) => s + e.agente, 0);
+  // Quanto resta a Uninet (solo per gli importi a livello Uninet) e al segnalatore (NLT).
+  const uninetLasciato = (p.tipo !== 'nlt' && p.livello_provvigione !== 'mercurio' ? uninet - mercurio : 0)
+    + extra.filter((e) => e.livello !== 'mercurio').reduce((s, e) => s + n(e.importo) - e.mercurio, 0);
   const extraMercurio = extra.reduce((s, e) => s + e.mercurio, 0);
   const totaleAgente = provvAgente + polizzaAgente + premioAgente + extraAgente;
   const totaleMercurio = mercurio + n(p.polizza) + n(p.premio_polizza) + extraMercurio;
@@ -66,6 +77,8 @@ export function calcPratica(p, extras = []) {
     totaleAgente,
     totaleMercurio,
     nettoMercurio: totaleMercurio - totaleAgente,
+    uninetLasciato,
+    segnalatore: p.tipo === 'nlt' ? n(p.quota_segnalatore) : 0,
   };
 }
 
@@ -110,7 +123,7 @@ export function riepilogoAnno(anno, pratiche, extraByPratica, incassi, obiettivi
     if (c.anno !== anno || !c.mese) continue;
     const m = mesi[c.mese - 1];
     m.pratiche++;
-    if (p.stato === 'persa') continue;
+    if (isKO(p)) continue;
     const tot = calcPratica(p, extraByPratica.get(p.id) || []).totaleAgente;
     m.aperto += tot;
     if (isFirmata(p)) m.firmato += tot;
@@ -136,4 +149,65 @@ export function riepilogoAnno(anno, pratiche, extraByPratica, incassi, obiettivi
       return { nome: `Trimestre ${q + 1}`, mesi: s, obiettivo, firmato, delta: firmato - obiettivo };
     }),
   };
+}
+
+// ---------- Analisi: da dove arrivano le provvigioni ----------
+export const FONTI = [
+  ['leasing', 'Provvigioni leasing'],
+  ['nlt', 'Provvigioni NLT'],
+  ['polizze', 'Polizze'],
+  ['sabatini', 'Sabatini'],
+  ['iperammortamento', 'Iperammortamento'],
+  ['mandati', 'Mandati'],
+  ['altro', 'Altri compensi'],
+];
+export const fonteExtra = (tipo) => (/sabatini/i.test(tipo) ? 'sabatini' : /iper/i.test(tipo) ? 'iperammortamento' : /mandato/i.test(tipo) ? 'mandati' : 'altro');
+
+/**
+ * Scompone le provvigioni dell'agente per fonte e calcola quanto resta a Mercurio, Uninet e segnalatore.
+ * base: "firmato" (pratiche firmate) | "pipeline" (tutte tranne perse/bocciate).
+ */
+export function analisiProvvigioni(pratiche, extraBy, { anno, base = 'firmato' } = {}) {
+  const vuoto = () => Object.fromEntries([...FONTI.map(([k]) => [k, 0]), ['mercurio', 0], ['uninet', 0], ['segnalatore', 0]]);
+  const tot = vuoto();
+  const mesi = MESI.map((nome, i) => ({ mese: i + 1, nome, ...vuoto() }));
+  let count = 0;
+  for (const p of pratiche) {
+    const c = competenza(p);
+    if (anno && c.anno !== anno) continue;
+    if (isKO(p) || (base === 'firmato' && !isFirmata(p))) continue;
+    count++;
+    const r = calcPratica(p, extraBy.get(p.id) || []);
+    const add = (k, v) => {
+      tot[k] += v;
+      if (c.mese) mesi[c.mese - 1][k] += v;
+    };
+    add(p.tipo === 'nlt' ? 'nlt' : 'leasing', r.provvAgente);
+    add('polizze', r.polizzaAgente + r.premioAgente);
+    for (const e of r.extra) add(fonteExtra(e.tipo), e.agente);
+    add('mercurio', r.nettoMercurio);
+    add('uninet', r.uninetLasciato);
+    add('segnalatore', r.segnalatore);
+  }
+  const tu = FONTI.reduce((s, [k]) => s + tot[k], 0);
+  return { tot, tu, mesi, pratiche: count, lordo: tu + tot.mercurio + tot.uninet + tot.segnalatore };
+}
+
+// ---------- Promemoria: clienti da richiamare ----------
+export const GIORNI_RICHIAMO = 21;
+const CHIUSI = ['non_interessato', 'chiuso_perso'];
+const plusDays = (iso, d) => new Date(Date.parse(`${iso}T00:00:00Z`) + d * 86400000).toISOString().slice(0, 10);
+
+/**
+ * Un cliente va richiamato se da 3 settimane non c'è stato nessun contatto/modifica
+ * (primo contatto, follow-up passato o ultima modifica) e non ha un follow-up futuro.
+ * Restituisce la data da cui è "da richiamare" oppure null.
+ */
+export function daRichiamare(c, oggi) {
+  if (CHIUSI.includes(c.stato)) return null;
+  if (c.follow_up && c.follow_up >= oggi) return null;
+  const ref = [c.data_primo_contatto, c.follow_up, c.ultimo_aggiornamento].filter(Boolean).sort().pop();
+  if (!ref) return null;
+  const scadenza = plusDays(ref, GIORNI_RICHIAMO);
+  return scadenza <= oggi ? scadenza : null;
 }

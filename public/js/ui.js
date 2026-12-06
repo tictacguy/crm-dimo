@@ -18,6 +18,45 @@ export const addDays = (iso, n) => {
   return d.toISOString().slice(0, 10);
 };
 export const norm = (s) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+/** "oggi", "ieri", "3 giorni fa", "2 mesi fa" a partire da una data ISO (giorno). */
+export function ago(iso, oggi = today()) {
+  if (!iso) return 'mai';
+  const d = Math.round((Date.parse(oggi) - Date.parse(iso.slice(0, 10))) / 86400000);
+  if (d <= 0) return 'oggi';
+  if (d === 1) return 'ieri';
+  if (d < 31) return `${d} giorni fa`;
+  if (d < 365) return `${Math.round(d / 30)} ${Math.round(d / 30) === 1 ? 'mese' : 'mesi'} fa`;
+  return `${Math.round(d / 365)} ${Math.round(d / 365) === 1 ? 'anno' : 'anni'} fa`;
+}
+export const fsize = (b) => (b < 1024 ? `${b} B` : b < 1048576 ? `${numFmt.format(Math.round(b / 102.4) / 10)} KB` : `${numFmt.format(Math.round(b / 104857.6) / 10)} MB`);
+
+/** Markdown minimo per le risposte dell'assistente: tutto il testo viene prima "escapato". */
+export function markdown(src) {
+  const esc = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const inline = (t) => esc(t).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>').replace(/(^|[^*])\*([^*\s][^*]*)\*/g, '$1<em>$2</em>');
+  const lines = String(src || '').replace(/\r/g, '').split('\n');
+  const out = [];
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    if (/^\s*\|.*\|\s*$/.test(l) && /^\s*\|[\s:|-]+\|\s*$/.test(lines[i + 1] || '')) {
+      const cells = (r) => r.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
+      const head = cells(l);
+      i += 2;
+      const body = [];
+      while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) body.push(cells(lines[i++]));
+      i--;
+      out.push(`<div class="md-table"><table><thead><tr>${head.map((c) => `<th>${inline(c)}</th>`).join('')}</tr></thead><tbody>${body.map((r) => `<tr>${r.map((c) => `<td>${inline(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`);
+    } else if (/^\s*([-*•]|\d+[.)])\s+/.test(l)) {
+      const ordered = /^\s*\d/.test(l);
+      const items = [];
+      while (i < lines.length && /^\s*([-*•]|\d+[.)])\s+/.test(lines[i])) items.push(lines[i++].replace(/^\s*([-*•]|\d+[.)])\s+/, ''));
+      i--;
+      out.push(`<${ordered ? 'ol' : 'ul'}>${items.map((t) => `<li>${inline(t)}</li>`).join('')}</${ordered ? 'ol' : 'ul'}>`);
+    } else if (/^#{1,4}\s/.test(l)) out.push(`<p><strong>${inline(l.replace(/^#+\s*/, ''))}</strong></p>`);
+    else if (l.trim()) out.push(`<p>${inline(l)}</p>`);
+  }
+  return out.join('');
+}
 export const initials = (s) => String(s || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
 
 // ---------- Icone (stile Lucide) ----------
@@ -55,6 +94,13 @@ const ICONS = {
   building: '<rect width="16" height="20" x="4" y="2" rx="2"/><path d="M9 22v-4h6v4"/><path d="M8 6h.01"/><path d="M16 6h.01"/><path d="M12 6h.01"/><path d="M12 10h.01"/><path d="M12 14h.01"/><path d="M16 10h.01"/><path d="M16 14h.01"/><path d="M8 10h.01"/><path d="M8 14h.01"/>',
   pen: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
   menu: '<path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/>',
+  clip: '<path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/>',
+  sparkles: '<path d="M9.94 15.5A2 2 0 0 0 8.5 14.06l-6.14-1.58a.5.5 0 0 1 0-.96L8.5 9.94A2 2 0 0 0 9.94 8.5l1.58-6.14a.5.5 0 0 1 .96 0L14.06 8.5A2 2 0 0 0 15.5 9.94l6.14 1.58a.5.5 0 0 1 0 .96L15.5 14.06a2 2 0 0 0-1.44 1.44l-1.58 6.14a.5.5 0 0 1-.96 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/>',
+  send: '<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
+  refresh: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
+  pie: '<path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/>',
+  note: '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>',
+  history: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>',
 };
 
 export const Icon = ({ name, size = 16, class: cls = '' }) =>
@@ -189,6 +235,24 @@ export function Combo({ value, onInput, items, placeholder = 'Cerca…', onCreat
   </div>`;
 }
 
+/** Esito della pratica: menu a tendina colorato in base allo stato. */
+export const StatoPicker = ({ value, onInput, options }) => html`<select class=${`input stato-select s-${value}`} value=${value} onChange=${(e) => onInput(e.target.value)} aria-label="Esito pratica">
+  ${options.map(([v, l]) => html`<option value=${v} class=${`s-${v}`}>${l}</option>`)}
+</select>`;
+
+/** Più valori (telefoni, email) salvati come testo separato da "a capo", con "+" per aggiungerne. */
+export function MultiInput({ value, onInput, type = 'text', placeholder, addLabel = 'Aggiungi' }) {
+  const items = String(value ?? '').split('\n');
+  const commit = (list) => onInput(list.join('\n').replace(/\n+$/, '') || null);
+  return html`<div class="multi">
+    ${items.map((v, i) => html`<div class="multi-row" key=${i}>
+      <input class="input" type=${type} value=${v} placeholder=${placeholder} onInput=${(e) => commit(items.map((x, j) => (j === i ? e.target.value : x)))} />
+      ${items.length > 1 && html`<button type="button" class="icon-btn" onClick=${() => commit(items.filter((_, j) => j !== i))} aria-label="Rimuovi"><${Icon} name="x" /></button>`}
+    </div>`)}
+    <button type="button" class="btn ghost sm multi-add" onClick=${() => onInput(`${items.join('\n')}\n`)}><${Icon} name="plus" />${addLabel}</button>
+  </div>`;
+}
+
 // ---------- Elementi ----------
 export const Badge = ({ kind, children }) => html`<span class=${`badge ${kind || ''}`}><i></i>${children}</span>`;
 
@@ -212,14 +276,14 @@ export function Meter({ value, max }) {
 
 // ---------- Grafico a colonne mensile ----------
 // Firmato (blu) + In lavorazione (arancio, tratteggiato) impilati; obiettivo come linea per mese.
-function niceMax(v) {
+export function niceMax(v) {
   if (v <= 0) return 1000;
   const p = Math.pow(10, Math.floor(Math.log10(v)));
   const m = v / p;
   return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10) * p;
 }
-const tickFmt = (v, max) => (v === 0 ? '0' : max >= 10000 ? `${numFmt.format(Math.round(v / 100) / 10)}K` : numFmt.format(v));
-const colPath = (x, y, w, h, round) => {
+export const tickFmt = (v, max) => (v === 0 ? '0' : max >= 10000 ? `${numFmt.format(Math.round(v / 100) / 10)}K` : numFmt.format(v));
+export const colPath = (x, y, w, h, round) => {
   if (h <= 0) return '';
   const r = Math.min(4, w / 2, h);
   if (!round) return `M${x},${y + h}V${y}H${x + w}V${y + h}Z`;
@@ -288,7 +352,7 @@ export const PageHead = ({ icon, crumb, title, sub, actions }) => html`<header c
   <div class="title-row"><div><h1>${title}</h1>${sub && html`<p class="muted">${sub}</p>`}</div><div class="actions">${actions}</div></div>
 </header>`;
 
-const PRATICA_KIND = { conclusa: 'good', persa: 'bad', in_attesa: 'warn', in_elaborazione: 'info' };
+const PRATICA_KIND = { in_attesa: 'warn', in_elaborazione: 'info', approvata: 'good', conclusa: 'done', bocciata: 'bad', persa: 'bad' };
 const CLIENTE_KIND = { cliente: 'good', interessato: 'info', in_trattativa: 'info', al_momento_no: 'warn', non_interessato: 'bad', chiuso_perso: 'bad', cold_call: '', gatekeeping: '' };
 export const praticaKind = (s) => PRATICA_KIND[s] || '';
 export const clienteKind = (s) => CLIENTE_KIND[s] || '';

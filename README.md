@@ -30,19 +30,72 @@ Le pratiche vengono collegate ai clienti del foglio CRM in base al nome. Se il c
 
 Se importi di nuovo, **tutti i dati vengono sostituiti** con quelli del file. Prima di ogni import il CRM salva comunque un backup in automatico.
 
+## Esito delle pratiche
+
+Ogni pratica ha un **esito** (menu colorato in cima alla scheda) e un commento:
+
+| Esito | Colore | Effetto |
+|---|---|---|
+| In attesa | giallo | in pipeline |
+| In elaborazione | azzurro | in pipeline |
+| Approvata | verde | in pipeline |
+| Conclusa | nero | **firmata**: conta nel firmato |
+| Bocciata, Persa | rosso | esce dalla pipeline e dai totali |
+
 ## Calcolo delle provvigioni
 
 È lo stesso dell'Excel. Per ogni pratica dell'import i totali coincidono con quelli del file al centesimo.
 
+- **Uninet** (Sabatini, Iperammortamento e tutte le banche tranne IFIS): 1.000 € → Mercurio 700 € → tu 490 €.
+- **Mercurio** (polizze e Banca IFIS): 1.000 € → tu 700 €.
+- Quando inserisci la banca in una pratica, il livello si imposta da solo (IFIS → Mercurio, le altre → Uninet). Puoi sempre cambiarlo a mano. Le pratiche importate mantengono il livello che avevano nell'Excel.
 - La % può essere a livello **Uninet** (Mercurio = Uninet × quota Mercurio) oppure già a livello **Mercurio**.
 - Agente = Mercurio × quota agente. Le quote predefinite (70% / 70%) si cambiano in Impostazioni. Ogni pratica conserva le proprie quote, ad esempio il 50% di MOLINARI SCAVI.
 - Gli importi di polizza, premio ed extra seguono la stessa catena.
 - NLT: Mercurio = provvigioni totali − quota segnalatore.
 - Una pratica conta nel **firmato** quando ha la data di firma, quando è conclusa oppure quando è segnata *Conta nel firmato*. L'import prende questo segno dalla colonna FIRMATO del foglio OBIETTIVI.
 
+## Analisi provvigioni
+
+La pagina **Analisi provvigioni** mostra, per anno, sul firmato oppure su firmato + in lavorazione:
+
+- quanto hai generato da leasing, polizze, Sabatini, Iperammortamento, mandati e altri compensi;
+- quanto è rimasto a **Mercurio** e quanto a **Uninet**;
+- l'andamento mese per mese (con vista tabella).
+
+## Clienti: promemoria, storico e allegati
+
+- **Da richiamare**: un cliente compare in dashboard (e nel filtro *Da richiamare* della lista clienti) quando da **3 settimane** non c'è nessun contatto: né primo contatto recente, né follow-up, né modifiche. Un follow-up fissato nel futuro lo toglie dall'elenco. Anche *Ho chiamato* lo toglie.
+- **Storico**: nella scheda del cliente c'è la timeline di tutte le modifiche (cliente, pratiche, attività, allegati), con le chiamate e le note. La lista clienti ha la colonna e il filtro *Ultima modifica*.
+- **Più telefoni ed email**: usa il pulsante **+** nella scheda.
+- **Allegati**: puoi trascinare più file insieme nella scheda del cliente (massimo 25 MB ciascuno).
+
+## Assistente AI
+
+Il pulsante **Assistente**, in alto a destra, risponde a domande sui dati del CRM. Per esempio: "quanto ho firmato a marzo?" oppure "chi devo richiamare?". Legge i dati ma non li modifica.
+
+Per attivarlo, crea nella cartella del CRM (accanto ad `avvia-crm.bat`) un file `.env` con questa riga:
+
+```
+AI=la-tua-chiave
+```
+
+Poi riavvia con `avvia-crm.bat`. Il servizio usato è `net.narsill.io/v1`, compatibile con OpenAI, con il modello `GLM-4.7`. Puoi cambiarli con `AI_BASE_URL` e `AI_MODEL` nello stesso file. La chiave resta sul server: non viene mai inviata al browser e non entra nell'immagine Docker.
+
+## Aggiornamenti automatici
+
+Ogni 6 ore il CRM controlla il branch `main` di https://github.com/tictacguy/crm-dimo. Quando c'è una versione nuova:
+
+1. in dashboard compare un banner con il pulsante **Aggiorna**, che trovi anche in **Impostazioni → Versione e aggiornamenti**;
+2. il pulsante salva un backup del database, scarica la nuova versione e riavvia il CRM in pochi secondi;
+3. se la nuova versione non parte, il CRM torna da solo alla versione precedente.
+
+L'aggiornamento riguarda il codice dell'app (`server/`, `public/`, dipendenze). Le modifiche a `Dockerfile`, `docker-compose.yml` o ai file `.bat` richiedono invece di scaricare di nuovo la cartella e rilanciare `avvia-crm.bat`. Quando l'immagine viene ricostruita, vince sempre la versione appena installata.
+
 ## Backup
 
-- In automatico: ogni giorno (vengono tenuti gli ultimi 14) e prima di ogni import, dentro il volume Docker `crm-data`.
+- In automatico: ogni giorno (vengono tenuti gli ultimi 14), prima di ogni import e prima di ogni aggiornamento, dentro il volume Docker `crm-data`.
+- Gli allegati stanno nel volume, nella cartella `/data/allegati`. Non sono compresi nel file `.sqlite` di backup.
 - A mano: in **Impostazioni** trovi *Esporta tutto in Excel* e *Scarica backup database* (file `.sqlite`).
 
 ## Dettagli tecnici
@@ -54,4 +107,4 @@ Se importi di nuovo, **tutti i dati vengono sostituiti** con quelli del file. Pr
   2. aggiungi `environment: [ALLOWED_HOSTS=*]`.
 
   Fallo solo su una rete fidata, perché il CRM non ha login.
-- Sviluppo senza Docker: `npm install && npm start` (porta 3000). Test sull'Excel reale: metti il file `.xlsx` nella cartella e lancia `npm test`.
+- Sviluppo senza Docker: `npm install && npm start` (porta 3000). `npm start` avvia `server/launcher.js`, che gestisce riavvii e aggiornamenti. Test: `npm test`. Il test dell'import richiede il file `.xlsx` reale nella cartella.

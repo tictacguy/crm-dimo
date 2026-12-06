@@ -48,7 +48,7 @@ export const TABLES = {
     data_esito: 'date',
     data_firma: 'date',
     firmata: 'bool',
-    stato: 'enum:in_attesa,in_elaborazione,conclusa,persa!',
+    stato: 'enum:in_attesa,in_elaborazione,approvata,conclusa,bocciata,persa!',
     esito_note: 'text',
     perc_provvigione: 'num',
     livello_provvigione: 'enum:uninet,mercurio',
@@ -144,6 +144,10 @@ export function openDb(file) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS obiettivi (anno INTEGER NOT NULL, mese INTEGER NOT NULL CHECK (mese BETWEEN 0 AND 12), importo REAL NOT NULL, PRIMARY KEY (anno, mese));
     CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
+    CREATE TABLE IF NOT EXISTS eventi (id INTEGER PRIMARY KEY AUTOINCREMENT, cliente_id INTEGER NOT NULL REFERENCES clienti(id) ON DELETE CASCADE, pratica_id INTEGER, ts TEXT NOT NULL, tipo TEXT NOT NULL, testo TEXT);
+    CREATE TABLE IF NOT EXISTS allegati (id INTEGER PRIMARY KEY AUTOINCREMENT, cliente_id INTEGER NOT NULL REFERENCES clienti(id) ON DELETE CASCADE, nome TEXT NOT NULL, mime TEXT, dimensione INTEGER, file TEXT NOT NULL, creato TEXT NOT NULL);
+    CREATE INDEX IF NOT EXISTS ix_eventi_cliente ON eventi(cliente_id, ts);
+    CREATE INDEX IF NOT EXISTS ix_allegati_cliente ON allegati(cliente_id);
     CREATE INDEX IF NOT EXISTS ix_pratiche_cliente ON pratiche(cliente_id);
     CREATE INDEX IF NOT EXISTS ix_extra_pratica ON pratica_extra(pratica_id);
     CREATE INDEX IF NOT EXISTS ix_attivita_data ON attivita(data);
@@ -256,17 +260,38 @@ export function loadAll(db) {
     banche: all('banche'),
     tassi: all('tassi'),
     obiettivi: db.prepare('SELECT * FROM obiettivi ORDER BY anno, mese').all(),
+    allegati: db.prepare('SELECT id, cliente_id, nome, mime, dimensione, creato FROM allegati ORDER BY creato DESC').all(),
     settings: getSettings(db),
   };
 }
 
-/** Sostituisce tutti i dati con quelli importati (in un'unica transazione). */
+/**
+ * Sostituisce tutti i dati con quelli importati (in un'unica transazione).
+ * Allegati e timeline non esistono nell'Excel: vengono conservati e ricollegati al cliente con lo stesso nome.
+ */
 export function replaceAll(db, data) {
   transaction(db, () => {
-    for (const t of ['pratica_extra', 'incassi', 'attivita', 'pratiche', 'clienti', 'banche', 'tassi', 'obiettivi']) db.exec(`DELETE FROM ${t}`);
-    db.exec("DELETE FROM sqlite_sequence");
+    const keep = (t) => db.prepare(`SELECT x.*, c.ragione_sociale AS _nome FROM ${t} x JOIN clienti c ON c.id = x.cliente_id`).all();
+    const allegati = keep('allegati');
+    const eventi = keep('eventi');
+    for (const t of ['pratica_extra', 'incassi', 'attivita', 'eventi', 'allegati', 'pratiche', 'clienti', 'banche', 'tassi', 'obiettivi']) db.exec(`DELETE FROM ${t}`);
+    db.exec('DELETE FROM sqlite_sequence');
     const clienteIds = new Map();
-    for (const c of data.clienti) clienteIds.set(c._key, insert(db, 'clienti', clean('clienti', c)));
+    const byName = new Map();
+    for (const c of data.clienti) {
+      const id = insert(db, 'clienti', clean('clienti', c));
+      clienteIds.set(c._key, id);
+      if (!byName.has(c.ragione_sociale.trim().toUpperCase())) byName.set(c.ragione_sociale.trim().toUpperCase(), id);
+    }
+    const relink = (nome) => {
+      const k = nome.trim().toUpperCase();
+      if (!byName.has(k)) byName.set(k, insert(db, 'clienti', clean('clienti', { ragione_sociale: nome })));
+      return byName.get(k);
+    };
+    const insA = db.prepare('INSERT INTO allegati (cliente_id, nome, mime, dimensione, file, creato) VALUES (?, ?, ?, ?, ?, ?)');
+    for (const a of allegati) insA.run(relink(a._nome), a.nome, a.mime, a.dimensione, a.file, a.creato);
+    const insE = db.prepare('INSERT INTO eventi (cliente_id, ts, tipo, testo) VALUES (?, ?, ?, ?)');
+    for (const e of eventi) insE.run(relink(e._nome), e.ts, e.tipo, e.testo);
     const praticaIds = new Map();
     for (const p of data.pratiche) {
       const id = insert(db, 'pratiche', clean('pratiche', { ...p, cliente_id: clienteIds.get(p._cliente) ?? null }));

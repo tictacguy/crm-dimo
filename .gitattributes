@@ -1,0 +1,4 @@
+# Codice sempre con fine riga LF: gli hash usati dall'auto-aggiornamento restano identici anche su Windows.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.xlsx binary

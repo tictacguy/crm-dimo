@@ -1,7 +1,8 @@
 import { html, useState, useMemo } from '/vendor/preact.js';
 import { Icon, PageHead, StatCard, Badge, MonthChart, Meter, Empty, eur, fdate, today, addDays, praticaKind } from '../ui.js';
-import { useData, derived, saveRecord, go } from '../store.js';
-import { riepilogoAnno, calcPratica, competenza, STATI_PRATICA } from '../calc.js';
+import { useData, derived, saveRecord, go, logEvento } from '../store.js';
+import { riepilogoAnno, calcPratica, competenza, isAttiva, daRichiamare, STATI_PRATICA, STATI_CLIENTE, GIORNI_RICHIAMO } from '../calc.js';
+import { UpdateBanner } from '../update.js';
 
 export function Dashboard() {
   const data = useData();
@@ -15,26 +16,34 @@ export function Dashboard() {
   const [anno, setAnno] = useState(new Date().getFullYear());
   const r = useMemo(() => riepilogoAnno(anno, data.pratiche, d.extraBy, data.incassi, data.obiettivi, data.settings.obiettivo_mensile), [data, anno]);
 
-  const attive = data.pratiche.filter((p) => p.stato === 'in_attesa' || p.stato === 'in_elaborazione');
+  const attive = data.pratiche.filter(isAttiva);
+  // Clienti fermi da 3 settimane (primo contatto o follow-up vecchio, nessuna modifica): i più recenti prima.
+  const richiami = data.clienti.map((c) => ({ c, dal: daRichiamare(c, oggi) })).filter((x) => x.dal).sort((a, b) => b.dal.localeCompare(a.dal));
+  const inRichiamo = new Set(richiami.map((x) => x.c.id));
   const recenti = [...data.pratiche].sort((a, b) => (b.data_incarico || '').localeCompare(a.data_incarico || '') || b.id - a.id).slice(0, 6);
   const daFare = [
     ...data.attivita.filter((a) => !a.completata && a.data <= addDays(oggi, 2)).map((a) => ({ key: `a${a.id}`, tipo: 'Attività', titolo: a.titolo, data: a.data, cliente: d.clientiById.get(a.cliente_id), a })),
-    ...data.clienti.filter((c) => c.follow_up && c.follow_up <= addDays(oggi, 2) && !['non_interessato', 'chiuso_perso'].includes(c.stato))
+    ...data.clienti.filter((c) => c.follow_up && c.follow_up <= addDays(oggi, 2) && !['non_interessato', 'chiuso_perso'].includes(c.stato) && !inRichiamo.has(c.id))
       .map((c) => ({ key: `c${c.id}`, tipo: 'Follow-up', titolo: c.quando_acquistare ? `Richiamare · ${c.quando_acquistare}` : 'Richiamare', data: c.follow_up, cliente: c })),
   ].sort((x, y) => x.data.localeCompare(y.data));
+  // "Ignora" su una card scaduta già fatta: l'attività diventa completata, il follow-up viene tolto (resta nello storico del cliente).
+  const ignora = (t) => (t.a
+    ? saveRecord('attivita', { id: t.a.id, completata: 1 }, 'Attività segnata come fatta')
+    : saveRecord('clienti', { id: t.cliente.id, follow_up: null }, 'Follow-up rimosso'));
   const nome = (data.settings.nome_utente || '').split(' ')[0];
 
   if (!data.pratiche.length && !data.clienti.length) {
-    return html`<div class="page"><${PageHead} icon="grid" crumb="Dashboard" title=${`Benvenuto${nome ? ` ${nome}` : ''}!`} />
+    return html`<div class="page"><${PageHead} icon="grid" crumb="Dashboard" title=${`Benvenuto${nome ? ` ${nome}` : ''}!`} /><${UpdateBanner} />
       <div class="card pad"><${Empty} icon="upload" title="Nessun dato ancora">Vai in <a href="#/impostazioni">Impostazioni</a> e importa il file Excel delle pratiche: clienti, pratiche, obiettivi, calendario e banche verranno caricati automaticamente.</${Empty}></div></div>`;
   }
 
   return html`<div class="page">
     <${PageHead} icon="grid" crumb="Dashboard" title=${`Bentornato ${nome}!`} sub=${new Date().toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
       actions=${html`<a class="btn" href="/api/export" download><${Icon} name="download" />Esporta</a><a class="btn primary" href="#/pratiche/nuova"><${Icon} name="plus" />Nuova pratica</a>`} />
+    <${UpdateBanner} />
 
     <div class="stats">
-      <${StatCard} label="Pratiche attive" value=${attive.length} sub=${`${attive.filter((p) => p.stato === 'in_elaborazione').length} in elaborazione`} icon="file" />
+      <${StatCard} label="Pratiche attive" value=${attive.length} sub=${`${attive.filter((p) => p.stato === 'approvata').length} approvate · ${attive.filter((p) => p.stato === 'in_elaborazione').length} in elaborazione`} icon="file" />
       <${StatCard} label=${`Firmato ${anno}`} value=${eur(r.firmato, false)} sub=${`su obiettivo ${eur(r.obiettivoAnnuale, false)}`} icon="pen" accent="blue" />
       <${StatCard} label="In lavorazione" value=${eur(r.aperto - r.firmato, false)} sub="provvigioni non ancora firmate" icon="trend" accent="orange" />
       <${StatCard} label=${`Incassato ${anno}`} value=${eur(r.incassato, false)} sub=${`${r.mesi.filter((m) => m.incassato > 0).length} mesi con incassi`} icon="wallet" />
@@ -68,10 +77,25 @@ export function Dashboard() {
         <p class="muted">${t.cliente ? t.titolo : ''}</p>
         <div class="todo-actions">
           ${t.cliente && html`<button class="btn primary sm" onClick=${() => go(`/clienti/${t.cliente.id}`)}><${Icon} name="users" />Apri</button>`}
-          ${t.a && html`<button class="btn sm" onClick=${() => saveRecord('attivita', { id: t.a.id, completata: 1 }, 'Completata')}><${Icon} name="check" />Fatto</button>`}
+          ${t.a && t.data >= oggi && html`<button class="btn sm" onClick=${() => saveRecord('attivita', { id: t.a.id, completata: 1 }, 'Completata')}><${Icon} name="check" />Fatto</button>`}
           ${t.tipo === 'Follow-up' && html`<button class="btn sm" onClick=${() => saveRecord('clienti', { id: t.cliente.id, follow_up: addDays(oggi, 7) }, 'Follow-up spostato di 7 giorni')}>+7 giorni</button>`}
+          ${t.data < oggi && html`<button class="btn ghost sm" title="Già fatto: togli la card dalla lista" onClick=${() => ignora(t)}><${Icon} name="x" />Ignora</button>`}
         </div>
       </div>`)}</div>` : html`<${Empty} icon="check" title="Tutto in ordine">Nessuna attività o follow-up in scadenza.</${Empty}>`}
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>Da richiamare <span class="muted">· nessun contatto da ${GIORNI_RICHIAMO / 7} settimane</span></h2>${richiami.length > 0 && html`<a class="btn ghost sm" href="#/clienti?richiamo=1">Vedi tutti (${richiami.length})<${Icon} name="right" /></a>`}</div>
+      ${richiami.length ? html`<div class="todo-grid">${richiami.slice(0, 8).map(({ c, dal }) => html`<div class="todo card" key=${c.id}>
+        <div class="todo-top"><span class="pill late"><${Icon} name="phone" size=${12} />Dal ${fdate(dal)}</span><small class="muted">${STATI_CLIENTE[c.stato] ?? ''}</small></div>
+        <strong>${c.ragione_sociale}</strong>
+        <p class="muted">${c.follow_up ? `Follow-up del ${fdate(c.follow_up)}` : `Primo contatto ${fdate(c.data_primo_contatto)}`}${c.referente ? ` · ${c.referente}` : ''}</p>
+        <div class="todo-actions">
+          <button class="btn primary sm" onClick=${() => logEvento(c.id, 'chiamata')}><${Icon} name="check" />Ho chiamato</button>
+          <button class="btn sm" onClick=${() => go(`/clienti/${c.id}`)}>Apri</button>
+          <button class="btn sm" onClick=${() => saveRecord('clienti', { id: c.id, follow_up: addDays(oggi, 7) }, 'Follow-up fissato tra 7 giorni')}>Follow-up +7</button>
+        </div>
+      </div>`)}</div>` : html`<${Empty} icon="check" title="Nessuno da richiamare">Tutti i contatti sono stati sentiti nelle ultime ${GIORNI_RICHIAMO / 7} settimane o hanno un follow-up fissato.</${Empty}>`}
     </div>
   </div>`;
 }

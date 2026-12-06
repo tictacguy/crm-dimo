@@ -50,6 +50,18 @@ export async function load() {
   emit();
 }
 
+/** Sostituisce la riga di un cliente (il server aggiorna "ultima modifica" ad ogni evento). */
+function mergeCliente(c) {
+  if (c) data = { ...data, clienti: data.clienti.map((x) => (x.id === c.id ? c : x)) };
+}
+async function refreshCliente(id) {
+  if (!id) return;
+  try {
+    mergeCliente(await api('GET', `clienti/${id}`));
+    emit();
+  } catch { /* non bloccante */ }
+}
+
 const guard = async (fn, okMsg) => {
   try {
     const r = await fn();
@@ -68,13 +80,16 @@ export const saveRecord = (table, rec, okMsg = 'Salvato') =>
     const saved = id ? await api('PUT', `${table}/${id}`, fields) : await api('POST', table, fields);
     data = { ...data, [table]: id ? data[table].map((r) => (r.id === id ? saved : r)) : [...data[table], saved] };
     emit();
+    if (table === 'attivita') refreshCliente(saved.cliente_id);
     return saved;
   }, okMsg);
 
 export const deleteRecord = (table, id, okMsg = 'Eliminato') =>
   guard(async () => {
+    const clienteId = table === 'clienti' ? null : data[table].find((r) => r.id === id)?.cliente_id;
     await api('DELETE', `${table}/${id}`);
     data = { ...data, [table]: data[table].filter((r) => r.id !== id) };
+    if (table === 'clienti') data.allegati = data.allegati.filter((a) => a.cliente_id !== id);
     if (table === 'pratiche') data.extra = data.extra.filter((e) => e.pratica_id !== id);
     if (table === 'pratiche' || table === 'clienti') {
       const key = table === 'pratiche' ? 'pratica_id' : 'cliente_id';
@@ -82,6 +97,7 @@ export const deleteRecord = (table, id, okMsg = 'Eliminato') =>
       data.incassi = data.incassi.map((a) => (a[key] === id ? { ...a, [key]: null } : a));
     }
     emit();
+    refreshCliente(clienteId);
   }, okMsg);
 
 export const savePratica = (p, extra) =>
@@ -93,9 +109,49 @@ export const savePratica = (p, extra) =>
       pratiche: id ? data.pratiche.map((x) => (x.id === id ? r.pratica : x)) : [r.pratica, ...data.pratiche],
       extra: [...data.extra.filter((e) => e.pratica_id !== r.pratica.id), ...r.extra],
     };
+    mergeCliente(r.cliente);
     emit();
     return r.pratica;
   }, 'Pratica salvata');
+
+/** Carica uno o più file come allegati del cliente (uno per richiesta, max 25 MB ciascuno). */
+export async function uploadAllegati(clienteId, files) {
+  let ok = 0;
+  for (const f of files) {
+    try {
+      const res = await fetch(`/api/allegati?cliente_id=${clienteId}`, {
+        method: 'POST',
+        headers: { 'X-CRM': '1', 'X-Filename': encodeURIComponent(f.name), 'Content-Type': f.type || 'application/octet-stream' },
+        body: f,
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || `Errore ${res.status}`);
+      data = { ...data, allegati: [json.allegato, ...data.allegati] };
+      mergeCliente(json.cliente);
+      emit();
+      ok++;
+    } catch (e) {
+      toast(`${f.name}: ${e.message}`, 'err');
+    }
+  }
+  if (ok) toast(ok === 1 ? 'Allegato caricato' : `${ok} allegati caricati`);
+}
+
+export const deleteAllegato = (a) =>
+  guard(async () => {
+    const r = await api('DELETE', `allegati/${a.id}`);
+    data = { ...data, allegati: data.allegati.filter((x) => x.id !== a.id) };
+    mergeCliente(r.cliente);
+    emit();
+  }, 'Allegato eliminato');
+
+/** Registra una chiamata o una nota nella timeline del cliente. */
+export const logEvento = (clienteId, tipo, testo = '') =>
+  guard(async () => {
+    const r = await api('POST', 'eventi', { cliente_id: clienteId, tipo, testo });
+    mergeCliente(r.cliente);
+    emit();
+  }, tipo === 'chiamata' ? 'Chiamata registrata' : 'Nota aggiunta');
 
 export const saveSettings = (values) =>
   guard(async () => {

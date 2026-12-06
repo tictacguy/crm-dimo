@@ -9,6 +9,10 @@ services:
       - "127.0.0.1:8080:3000"
     volumes:
       - crm-data:/data
+    env_file:
+      # Chiave dell'assistente AI (AI=...). Il file è facoltativo.
+      - path: .env
+        required: false
     stop_grace_period: 10s
 
 volumes:

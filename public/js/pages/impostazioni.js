@@ -1,6 +1,19 @@
-import { html, useState } from '/vendor/preact.js';
+import { html, useState, useEffect } from '/vendor/preact.js';
 import { Icon, PageHead, Field, TextInput, NumInput, PctInput, toast } from '../ui.js';
 import { useData, saveSettings, api, load } from '../store.js';
+import { UpdateCard } from '../update.js';
+import { ASSISTENTE_ATTIVO } from '../assistente.js';
+
+function AssistenteCard() {
+  const [cfg, setCfg] = useState(null);
+  useEffect(() => { api('GET', 'assistente').then(setCfg).catch(() => setCfg({ configured: false })); }, []);
+  return html`<div class="card pad">
+    <div class="card-head"><h2>Assistente AI</h2>${cfg && html`<span class=${`badge ${cfg.configured ? 'good' : 'warn'}`}><i></i>${cfg.configured ? 'Attivo' : 'Non configurato'}</span>`}</div>
+    <p class="muted">Il pulsante <b>Assistente</b> in alto a destra risponde a domande sui dati del CRM (clienti, pratiche, provvigioni, obiettivi, calendario). Legge i dati ma non li modifica.</p>
+    ${cfg?.configured ? html`<p class="muted small">Modello: <code>${cfg.model}</code> · la chiave resta sul server e non viene mai inviata al browser.</p>`
+    : html`<p class="muted small">Per attivarlo crea (o modifica) il file <code>.env</code> nella cartella del CRM, accanto ad <code>avvia-crm.bat</code>, con la riga <code>AI=la-tua-chiave</code>, poi riavvia il CRM.</p>`}
+  </div>`;
+}
 
 function ImportExcel() {
   const data = useData();
@@ -99,8 +112,13 @@ export function Impostazioni() {
           <a class="btn" href="/api/export" download><${Icon} name="download" />Esporta tutto in Excel</a>
           <a class="btn" href="/api/backup" download><${Icon} name="download" />Scarica backup database</a>
         </div>
-        <p class="muted small">Contenuto attuale: ${data.clienti.length} clienti · ${data.pratiche.length} pratiche · ${data.attivita.length} attività · ${data.incassi.length} incassi.</p>
+        <p class="muted small">Contenuto attuale: ${data.clienti.length} clienti · ${data.pratiche.length} pratiche · ${data.attivita.length} attività · ${data.incassi.length} incassi · ${data.allegati.length} allegati.</p>
+        <p class="muted small">Gli allegati sono salvati nel volume dati di Docker (cartella <code>allegati</code>) e non sono inclusi nel backup del database.</p>
       </div>
+    </div>
+    <div class="grid-2 even">
+      <${UpdateCard} />
+      ${ASSISTENTE_ATTIVO && html`<${AssistenteCard} />`}
     </div>
   </div>`;
 }

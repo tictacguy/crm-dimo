@@ -1,7 +1,7 @@
 import { html, useState, useMemo } from '/vendor/preact.js';
 import { Icon, PageHead, StatCard, Meter, Modal, Field, NumInput, DateInput, TextInput, Combo, Empty, eur, fdate, today } from '../ui.js';
 import { useData, derived, saveObiettivo, saveRecord, deleteRecord } from '../store.js';
-import { riepilogoAnno, calcPratica, competenza, isFirmata } from '../calc.js';
+import { riepilogoAnno, calcPratica, competenza, isFirmata, isKO } from '../calc.js';
 
 /** Input numerico che salva al blur/Invio (per celle editabili in tabella). */
 function InlineNum({ value, onSave, label }) {
@@ -29,7 +29,7 @@ export function Obiettivi() {
   const perCliente = useMemo(() => {
     const m = new Map();
     for (const p of data.pratiche) {
-      if (competenza(p).anno !== anno || p.stato === 'persa' || !isFirmata(p)) continue;
+      if (competenza(p).anno !== anno || isKO(p) || !isFirmata(p)) continue;
       m.set(p.cliente_id, (m.get(p.cliente_id) || 0) + calcPratica(p, d.extraBy.get(p.id) || []).totaleAgente);
     }
     return [...m.entries()].map(([id, v]) => ({ nome: d.clientiById.get(id)?.ragione_sociale ?? '—', id, v })).sort((a, b) => b.v - a.v);

@@ -3,4 +3,5 @@ data
 test
 *.xlsx
 *.bat
+.env
 .git

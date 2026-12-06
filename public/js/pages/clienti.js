@@ -1,35 +1,73 @@
-import { html, useState, useMemo } from '/vendor/preact.js';
-import { Icon, PageHead, Badge, Drawer, Field, TextInput, TextArea, DateInput, Select, YesNo, Empty, eur, fdate, norm, today, addDays, clienteKind, praticaKind } from '../ui.js';
-import { useData, derived, saveRecord, deleteRecord, go, back } from '../store.js';
-import { STATI_CLIENTE, STATI_PRATICA, calcPratica } from '../calc.js';
+import { html, useState, useMemo, useEffect } from '/vendor/preact.js';
+import { Icon, PageHead, Badge, Drawer, Field, TextInput, TextArea, DateInput, Select, YesNo, MultiInput, Empty, eur, fdate, norm, today, addDays, ago, fsize, clienteKind, praticaKind } from '../ui.js';
+import { useData, derived, saveRecord, deleteRecord, go, back, api, uploadAllegati, deleteAllegato, logEvento } from '../store.js';
+import { STATI_CLIENTE, STATI_PRATICA, calcPratica, daRichiamare, GIORNI_RICHIAMO } from '../calc.js';
 
 const PAGE = 100;
 const CHIUSI = ['non_interessato', 'chiuso_perso'];
+const MODIFICA = [['oggi', 'Modificati oggi'], ['7', 'Modificati negli ultimi 7 giorni'], ['30', 'Modificati negli ultimi 30 giorni'], ['old30', 'Fermi da oltre 30 giorni'], ['old90', 'Fermi da oltre 90 giorni'], ['mai', 'Mai modificati']];
+const SORTS = {
+  nome: (c) => norm(c.ragione_sociale),
+  follow: (c) => c.follow_up || '9999',
+  modifica: (c) => c.ultimo_aggiornamento || '',
+  contatto: (c) => c.data_primo_contatto || '',
+  richiamo: (c, oggi) => daRichiamare(c, oggi) || '',
+};
 
-export function Clienti({ parts }) {
+function filtroModifica(f, d, oggi) {
+  if (!f) return true;
+  if (f === 'mai') return !d;
+  if (!d) return f.startsWith('old');
+  if (f === 'oggi') return d >= oggi;
+  if (f === '7' || f === '30') return d >= addDays(oggi, -Number(f));
+  return d < addDays(oggi, -Number(f.slice(3)));
+}
+
+const telLink = (t) => `tel:${t.replace(/[^\d+]/g, '')}`;
+const lista = (s) => String(s || '').split('\n').map((x) => x.trim()).filter(Boolean);
+
+export function Clienti({ parts, query }) {
   const data = useData();
   const d = derived();
-  const [f, setF] = useState({ q: '', stato: '', settore: '', provincia: '', follow: '' });
+  const oggi = today();
+  const [f, setF] = useState(() => ({ q: '', stato: '', settore: '', provincia: '', follow: query?.get('richiamo') ? 'richiamare' : '', modifica: '' }));
+  const [sort, setSort] = useState({ key: '', dir: 1 });
   const [limit, setLimit] = useState(PAGE);
   const set = (k) => (v) => { setF((o) => ({ ...o, [k]: v ?? '' })); setLimit(PAGE); };
-  const oggi = today();
 
   const settori = useMemo(() => [...new Set(data.clienti.map((c) => c.settore).filter(Boolean))].sort(), [data.clienti]);
   const province = useMemo(() => [...new Set(data.clienti.map((c) => c.provincia).filter(Boolean))].sort(), [data.clienti]);
   const counts = useMemo(() => data.clienti.reduce((m, c) => ({ ...m, [c.stato || 'nd']: (m[c.stato || 'nd'] || 0) + 1 }), {}), [data.clienti]);
+  const nAllegati = useMemo(() => data.allegati.reduce((m, a) => m.set(a.cliente_id, (m.get(a.cliente_id) || 0) + 1), new Map()), [data.allegati]);
 
   const rows = useMemo(() => {
     const nq = norm(f.q);
     const week = addDays(oggi, 7);
-    return data.clienti.filter((c) =>
+    const follow = (c) => {
+      if (!f.follow) return true;
+      if (f.follow === 'richiamare') return !!daRichiamare(c, oggi);
+      if (!c.follow_up) return false;
+      if (f.follow === 'scaduti') return c.follow_up < oggi && !CHIUSI.includes(c.stato);
+      if (f.follow === 'oggi') return c.follow_up === oggi;
+      return c.follow_up >= oggi && c.follow_up <= week;
+    };
+    const list = data.clienti.filter((c) =>
       (!f.stato || (c.stato || 'nd') === f.stato) &&
       (!f.settore || c.settore === f.settore) &&
       (!f.provincia || c.provincia === f.provincia) &&
-      (!f.follow || (c.follow_up && (f.follow === 'scaduti' ? c.follow_up < oggi && !CHIUSI.includes(c.stato) : f.follow === 'oggi' ? c.follow_up === oggi : c.follow_up >= oggi && c.follow_up <= week))) &&
-      (!nq || norm(`${c.ragione_sociale} ${c.referente} ${c.telefono} ${c.email} ${c.note} ${c.note_extra}`).includes(nq)))
-      .sort((a, b) => (f.follow ? (a.follow_up || '').localeCompare(b.follow_up || '') : 0));
-  }, [data.clienti, f]);
+      follow(c) &&
+      filtroModifica(f.modifica, c.ultimo_aggiornamento, oggi) &&
+      (!nq || norm(`${c.ragione_sociale} ${c.referente} ${c.telefono} ${c.email} ${c.note} ${c.note_extra}`).includes(nq)));
+    // Ordinamento di default in base al filtro: da richiamare come in dashboard (i più recenti prima).
+    const [key, dir] = sort.key ? [sort.key, sort.dir] : f.follow === 'richiamare' ? ['richiamo', -1] : f.follow ? ['follow', 1] : f.modifica ? ['modifica', -1] : [];
+    if (!key) return list;
+    return list.sort((a, b) => {
+      const x = SORTS[key](a, oggi), y = SORTS[key](b, oggi);
+      return (x > y ? 1 : x < y ? -1 : 0) * dir;
+    });
+  }, [data.clienti, f, sort]);
 
+  const Th = ({ k, children }) => html`<th><button class="th-sort" onClick=${() => setSort((s) => ({ key: k, dir: s.key === k ? -s.dir : k === 'modifica' ? -1 : 1 }))}>${children}${sort.key === k && html`<span aria-hidden="true">${sort.dir > 0 ? ' ↑' : ' ↓'}</span>`}</button></th>`;
   const editing = parts[1] === 'nuovo' ? {} : parts[1] ? data.clienti.find((c) => c.id === Number(parts[1])) : null;
 
   return html`<div class="page">
@@ -42,23 +80,25 @@ export function Clienti({ parts }) {
     </div>
     <div class="filters">
       <div class="search-box"><${Icon} name="search" /><input placeholder="Cerca azienda, referente, telefono, note…" value=${f.q} onInput=${(e) => set('q')(e.target.value)} /></div>
-      <${Select} value=${f.follow} onInput=${set('follow')} placeholder="Tutti i follow-up" options=${[['scaduti', 'Follow-up scaduti'], ['oggi', 'Follow-up oggi'], ['settimana', 'Prossimi 7 giorni']]} />
+      <${Select} value=${f.follow} onInput=${set('follow')} placeholder="Tutti i follow-up" options=${[['richiamare', `Da richiamare (fermi da ${GIORNI_RICHIAMO / 7} settimane)`], ['scaduti', 'Follow-up scaduti'], ['oggi', 'Follow-up oggi'], ['settimana', 'Prossimi 7 giorni']]} />
+      <${Select} value=${f.modifica} onInput=${set('modifica')} placeholder="Qualsiasi ultima modifica" options=${MODIFICA} />
       <${Select} value=${f.settore} onInput=${set('settore')} placeholder="Tutti i settori" options=${settori.map((s) => [s, s])} />
       <${Select} value=${f.provincia} onInput=${set('provincia')} placeholder="Tutte le province" options=${province.map((s) => [s, s])} />
     </div>
     <div class="card table-card">
       ${rows.length ? html`<div class="table-scroll"><table class="table hover">
-        <thead><tr><th>Azienda</th><th>Referente</th><th>Telefono</th><th>Stato</th><th>Follow-up</th><th>Quando acquista</th><th>Primo contatto</th><th class="r">Pratiche</th></tr></thead>
+        <thead><tr><${Th} k="nome">Azienda</${Th}><th>Contatto</th><th>Stato</th><${Th} k="follow">Follow-up</${Th}><${Th} k="modifica">Ultima modifica</${Th}><${Th} k="contatto">Primo contatto</${Th}><th class="r">Pratiche</th></tr></thead>
         <tbody>${rows.slice(0, limit).map((c) => {
           const np = d.praticheByCliente.get(c.id)?.length || 0;
+          const na = nAllegati.get(c.id) || 0;
           const late = c.follow_up && c.follow_up < oggi && !CHIUSI.includes(c.stato);
+          const richiamo = daRichiamare(c, oggi);
           return html`<tr key=${c.id} tabindex="0" onClick=${() => go(`/clienti/${c.id}`)} onKeyDown=${(e) => e.key === 'Enter' && go(`/clienti/${c.id}`)}>
-            <td><div class="cell-main"><div class="avatar sm">${c.ragione_sociale.slice(0, 1)}</div><div><strong>${c.ragione_sociale}</strong><small class="muted">${[c.settore, c.provincia].filter(Boolean).join(' · ') || '—'}</small></div></div></td>
-            <td class="clip">${c.referente ?? '—'}</td>
-            <td class="clip">${c.telefono ? c.telefono.split('\n')[0] : '—'}</td>
+            <td><div class="cell-main"><div class="avatar sm">${c.ragione_sociale.slice(0, 1)}</div><div><strong>${c.ragione_sociale}${na > 0 && html` <span class="clip-count" title=${`${na} allegati`}><${Icon} name="clip" size=${12} />${na}</span>`}</strong><small class="muted">${[c.settore, c.provincia].filter(Boolean).join(' · ') || '—'}</small></div></div></td>
+            <td class="contact"><span class="clip-line">${c.referente ?? '—'}</span><small class="muted clip-line">${lista(c.telefono)[0] ?? ''}${lista(c.telefono).length > 1 ? ` +${lista(c.telefono).length - 1}` : ''}</small></td>
             <td>${c.stato ? html`<${Badge} kind=${clienteKind(c.stato)}>${STATI_CLIENTE[c.stato]}</${Badge}>` : html`<span class="muted">—</span>`}</td>
             <td class=${late ? 'late' : ''}>${late && html`<${Icon} name="alert" size=${13} /> `}${fdate(c.follow_up)}</td>
-            <td class="clip">${c.quando_acquistare ?? '—'}</td>
+            <td title=${fdate(c.ultimo_aggiornamento)}>${richiamo ? html`<span class="pill late" title="Nessun contatto da 3 settimane"><${Icon} name="phone" size=${11} />${ago(c.ultimo_aggiornamento, oggi)}</span>` : html`<span class="muted">${ago(c.ultimo_aggiornamento, oggi)}</span>`}</td>
             <td>${fdate(c.data_primo_contatto)}</td>
             <td class="r">${np || ''}</td>
           </tr>`;
@@ -74,20 +114,23 @@ export function Clienti({ parts }) {
 function ClienteForm({ cliente, onClose }) {
   const data = useData();
   const d = derived();
+  const oggi = today();
   const [c, setC] = useState(() => cliente ? { ...cliente } : { stato: 'cold_call', data_primo_contatto: today() });
   const [nuova, setNuova] = useState({ data: today(), titolo: '' });
   const set = (k) => (v) => setC((o) => ({ ...o, [k]: v }));
   const pratiche = cliente ? d.praticheByCliente.get(cliente.id) || [] : [];
   const attivita = cliente ? data.attivita.filter((a) => a.cliente_id === cliente.id).sort((a, b) => b.data.localeCompare(a.data)) : [];
+  const richiamo = cliente && daRichiamare(cliente, oggi);
 
   const save = async () => {
     if (!c.ragione_sociale?.trim()) return alert('Inserisci la ragione sociale.');
-    await saveRecord('clienti', { ...c, ultimo_aggiornamento: today() }, 'Cliente salvato');
+    const { ultimo_aggiornamento, ...rec } = c; // gestita dal server
+    await saveRecord('clienti', rec, 'Cliente salvato');
     onClose();
   };
   const remove = async () => {
     if (pratiche.length) return alert('Questo cliente ha pratiche collegate: eliminale o spostale prima di eliminare il cliente.');
-    if (!confirm(`Eliminare ${cliente.ragione_sociale}?`)) return;
+    if (!confirm(`Eliminare ${cliente.ragione_sociale}? Verranno eliminati anche allegati e storico.`)) return;
     await deleteRecord('clienti', cliente.id, 'Cliente eliminato');
     onClose();
   };
@@ -97,14 +140,16 @@ function ClienteForm({ cliente, onClose }) {
     setNuova({ data: today(), titolo: '' });
   };
 
-  return html`<${Drawer} wide title=${cliente ? cliente.ragione_sociale : 'Nuovo cliente'} subtitle=${cliente ? [c.settore, c.provincia].filter(Boolean).join(' · ') : null} onClose=${onClose}
+  return html`<${Drawer} wide title=${cliente ? cliente.ragione_sociale : 'Nuovo cliente'} subtitle=${cliente ? [c.settore, c.provincia, cliente.ultimo_aggiornamento && `modificato ${ago(cliente.ultimo_aggiornamento, oggi)}`].filter(Boolean).join(' · ') : null} onClose=${onClose}
     footer=${html`${cliente && html`<button class="btn danger ghost" onClick=${remove}><${Icon} name="trash" />Elimina</button>`}<span class="grow"></span>
       <button class="btn" onClick=${onClose}>Annulla</button><button class="btn primary" onClick=${save}><${Icon} name="check" />Salva</button>`}>
     ${cliente && html`<div class="quick">
-      ${c.telefono && html`<a class="btn" href=${`tel:${c.telefono.split('\n')[0].replace(/[^\d+]/g, '')}`}><${Icon} name="phone" />Chiama</a>`}
-      ${c.email && html`<a class="btn" href=${`mailto:${c.email.split(/[\s,;]+/)[0]}`}><${Icon} name="mail" />Email</a>`}
+      ${lista(cliente.telefono).slice(0, 3).map((t) => html`<a class="btn" href=${telLink(t)}><${Icon} name="phone" />${t}</a>`)}
+      ${lista(cliente.email)[0] && html`<a class="btn" href=${`mailto:${lista(cliente.email)[0]}`}><${Icon} name="mail" />Email</a>`}
+      <button class="btn" onClick=${() => logEvento(cliente.id, 'chiamata')}><${Icon} name="check" />Ho chiamato</button>
       <a class="btn" href=${`#/pratiche/nuova?cliente=${cliente.id}`}><${Icon} name="plus" />Nuova pratica</a>
     </div>`}
+    ${richiamo && html`<div class="notice warn"><${Icon} name="phone" /><span><strong>Da richiamare</strong> · nessun contatto né follow-up dal ${fdate(addDays(richiamo, -GIORNI_RICHIAMO))}. Registra la chiamata o fissa un nuovo follow-up.</span></div>`}
     <section class="form-section">
       <h3>Anagrafica</h3>
       <div class="form-grid">
@@ -113,8 +158,8 @@ function ClienteForm({ cliente, onClose }) {
         <${Field} label="Settore"><input class="input" list="settori" value=${c.settore ?? ''} onInput=${(e) => set('settore')(e.target.value)} /><datalist id="settori">${[...new Set(data.clienti.map((x) => x.settore).filter(Boolean))].map((s) => html`<option value=${s} />`)}</datalist></${Field}>
         <${Field} label="Provincia"><${TextInput} value=${c.provincia} onInput=${(v) => set('provincia')(v.toUpperCase())} maxLength="6" /></${Field}>
         <${Field} label="Referente (nome cliente)"><${TextInput} value=${c.referente} onInput=${set('referente')} /></${Field}>
-        <${Field} label="Telefono"><${TextArea} rows="2" value=${c.telefono} onInput=${set('telefono')} /></${Field}>
-        <${Field} label="Email"><${TextArea} rows="2" value=${c.email} onInput=${set('email')} /></${Field}>
+        <div class="field"><span class="field-label">Telefoni</span><${MultiInput} type="tel" value=${c.telefono} onInput=${set('telefono')} placeholder="Es. 333 1234567" addLabel="Aggiungi numero" /></div>
+        <div class="field"><span class="field-label">Email</span><${MultiInput} type="email" value=${c.email} onInput=${set('email')} placeholder="nome@azienda.it" addLabel="Aggiungi email" /></div>
         <${Field} label="Mail mandata?"><${YesNo} value=${c.mail_inviata} onInput=${set('mail_inviata')} /></${Field}>
       </div>
     </section>
@@ -127,7 +172,6 @@ function ClienteForm({ cliente, onClose }) {
         <${Field} label="Cosa mi ha detto" span="full"><${TextArea} rows="4" value=${c.note} onInput=${set('note')} /></${Field}>
         <${Field} label="Altre note" span="full"><${TextArea} value=${c.note_extra} onInput=${set('note_extra')} /></${Field}>
       </div>
-      ${cliente?.ultimo_aggiornamento && html`<small class="muted">Ultimo aggiornamento: ${fdate(cliente.ultimo_aggiornamento)}</small>`}
     </section>
     ${cliente && html`<section class="form-section">
       <h3>Pratiche (${pratiche.length})</h3>
@@ -146,6 +190,71 @@ function ClienteForm({ cliente, onClose }) {
       <div class="list">${attivita.map((a) => html`<div class="list-row">
         <input type="checkbox" checked=${!!a.completata} onChange=${() => saveRecord('attivita', { id: a.id, completata: a.completata ? 0 : 1 }, null)} aria-label="Completata" />
         <span class=${a.completata ? 'done' : ''}>${a.titolo}</span><small class="muted">${fdate(a.data)}</small></div>`)}</div>
-    </section>`}
+    </section>
+    <${Allegati} cliente=${cliente} />
+    <${Timeline} cliente=${cliente} />`}
   </${Drawer}>`;
+}
+
+function Allegati({ cliente }) {
+  const data = useData();
+  const [busy, setBusy] = useState(false);
+  const [drag, setDrag] = useState(false);
+  const list = data.allegati.filter((a) => a.cliente_id === cliente.id);
+  const upload = async (files) => {
+    if (!files.length) return;
+    setBusy(true);
+    try { await uploadAllegati(cliente.id, files); } finally { setBusy(false); }
+  };
+  const remove = (e, a) => {
+    e.preventDefault();
+    if (confirm(`Eliminare l'allegato "${a.nome}"?`)) deleteAllegato(a);
+  };
+  return html`<section class="form-section">
+    <h3>Allegati (${list.length})</h3>
+    <label class=${`dropzone compact ${drag ? 'drag' : ''}`} onDragOver=${(e) => { e.preventDefault(); setDrag(true); }} onDragLeave=${() => setDrag(false)}
+      onDrop=${(e) => { e.preventDefault(); setDrag(false); upload([...e.dataTransfer.files]); }}>
+      <input type="file" multiple disabled=${busy} onChange=${(e) => { const files = [...e.target.files]; e.target.value = ''; upload(files); }} />
+      <${Icon} name="clip" size=${18} />
+      <strong>${busy ? 'Caricamento in corso…' : 'Trascina qui i file o clicca per sceglierli'}</strong>
+      <small class="muted">Contratti, documenti, preventivi… anche più file insieme (max 25 MB ciascuno)</small>
+    </label>
+    ${list.length > 0 && html`<div class="list">${list.map((a) => html`<div class="list-row" key=${a.id}>
+      <${Icon} name="file" class="muted" /><span><a class="file-link" href=${`/api/allegati/${a.id}`} download=${a.nome}>${a.nome}</a> <small class="muted">${fsize(a.dimensione || 0)} · ${fdate(a.creato.slice(0, 10))}</small></span>
+      <a class="icon-btn" href=${`/api/allegati/${a.id}`} download=${a.nome} aria-label=${`Scarica ${a.nome}`}><${Icon} name="download" /></a>
+      <button class="icon-btn" onClick=${(e) => remove(e, a)} aria-label=${`Elimina ${a.nome}`}><${Icon} name="trash" /></button>
+    </div>`)}</div>`}
+  </section>`;
+}
+
+const EVENTO_ICON = { chiamata: 'phone', nota: 'note', modifica: 'edit', pratica: 'file', attivita: 'calendar', allegato: 'clip' };
+const fts = (ts) => new Date(ts).toLocaleString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+
+function Timeline({ cliente }) {
+  const data = useData();
+  const [eventi, setEventi] = useState(null);
+  const [testo, setTesto] = useState('');
+  // Ricarica a ogni modifica dei dati (salvataggi, allegati, chiamate…).
+  useEffect(() => {
+    let alive = true;
+    api('GET', `eventi?cliente_id=${cliente.id}`).then((r) => alive && setEventi(r)).catch(() => alive && setEventi([]));
+    return () => { alive = false; };
+  }, [data, cliente.id]);
+  const add = async (tipo) => {
+    if (tipo === 'nota' && !testo.trim()) return;
+    await logEvento(cliente.id, tipo, testo.trim());
+    setTesto('');
+  };
+  return html`<section class="form-section">
+    <h3>Storico modifiche e contatti</h3>
+    <div class="inline-add two">
+      <input class="input" placeholder="Com'è andata? (facoltativo per la chiamata)" value=${testo} onInput=${(e) => setTesto(e.target.value)} onKeyDown=${(e) => e.key === 'Enter' && add('nota')} />
+      <button class="btn" onClick=${() => add('chiamata')}><${Icon} name="phone" />Ho chiamato</button>
+      <button class="btn" onClick=${() => add('nota')} disabled=${!testo.trim()}><${Icon} name="note" />Aggiungi nota</button>
+    </div>
+    ${eventi === null ? html`<p class="muted">Caricamento…</p>` : eventi.length ? html`<ol class="timeline">${eventi.map((e) => html`<li key=${e.id} class=${`tl-${e.tipo}`}>
+      <span class="tl-dot"><${Icon} name=${EVENTO_ICON[e.tipo] || 'clock'} size=${12} /></span>
+      <div><p>${e.testo}</p><small class="muted">${fts(e.ts)}</small></div>
+    </li>`)}</ol>` : html`<p class="muted">Ancora nessuna modifica registrata: da ora ogni modifica, chiamata, nota o allegato comparirà qui.</p>`}
+  </section>`;
 }
