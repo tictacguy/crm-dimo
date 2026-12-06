@@ -1,0 +1,15 @@
+services:
+  crm:
+    build: .
+    image: dimo-crm
+    container_name: dimo-crm
+    restart: unless-stopped
+    ports:
+      # Solo da questo PC. Per accedere da altri PC della rete: "8080:3000" e ALLOWED_HOSTS=*
+      - "127.0.0.1:8080:3000"
+    volumes:
+      - crm-data:/data
+    stop_grace_period: 10s
+
+volumes:
+  crm-data:

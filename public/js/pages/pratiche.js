@@ -1,0 +1,239 @@
+import { html, useState, useMemo } from '/vendor/preact.js';
+import { Icon, PageHead, Badge, Drawer, Field, TextInput, TextArea, NumInput, PctInput, DateInput, Select, YesNo, Segmented, Combo, Empty, eur, pct, fdate, norm, praticaKind } from '../ui.js';
+import { useData, derived, savePratica, saveRecord, deleteRecord, go, back } from '../store.js';
+import { calcPratica, STATI_PRATICA, MESI, isFirmata, competenza } from '../calc.js';
+
+const EXTRA_TIPI = ['Mandato', 'Sabatini', 'Iperammortamento', 'Mediazione', 'Altro'];
+const SORTS = {
+  numero: (r) => Number(r.p.numero) || 0,
+  cliente: (r) => norm(r.cliente),
+  valore: (r) => r.p.valore_bene || 0,
+  competenza: (r) => (r.c.anno || 0) * 100 + (r.c.mese || 0),
+  firma: (r) => r.p.data_firma || '',
+  totale: (r) => r.tot,
+};
+
+export function Pratiche({ parts, query }) {
+  const data = useData();
+  const d = derived();
+  const anni = useMemo(() => [...new Set(data.pratiche.map((p) => competenza(p).anno).filter(Boolean))].sort((a, b) => b - a), [data.pratiche]);
+  const [f, setF] = useState({ q: '', anno: anni.includes(new Date().getFullYear()) ? String(new Date().getFullYear()) : '', mese: '', stato: '', tipo: '', banca: '' });
+  const [sort, setSort] = useState({ key: 'competenza', dir: -1 });
+  const set = (k) => (v) => setF((o) => ({ ...o, [k]: v ?? '' }));
+
+  const banche = useMemo(() => [...new Set(data.pratiche.map((p) => (p.banca || '').toUpperCase().trim()).filter(Boolean))].sort(), [data.pratiche]);
+  const rows = useMemo(() => {
+    const nq = norm(f.q);
+    return data.pratiche
+      .map((p) => {
+        const cliente = d.clientiById.get(p.cliente_id)?.ragione_sociale ?? '—';
+        return { p, cliente, c: competenza(p), tot: calcPratica(p, d.extraBy.get(p.id) || []).totaleAgente };
+      })
+      .filter(({ p, c, cliente }) =>
+        (!f.anno || String(c.anno) === f.anno) &&
+        (!f.mese || String(c.mese) === f.mese) &&
+        (!f.stato || (f.stato === 'firmate' ? isFirmata(p) : p.stato === f.stato)) &&
+        (!f.tipo || p.tipo === f.tipo) &&
+        (!f.banca || (p.banca || '').toUpperCase().trim() === f.banca) &&
+        (!nq || norm(`${cliente} ${p.banca} ${p.tipologia_bene} ${p.fornitore} ${p.numero} ${p.referente_nome} ${p.esito_note}`).includes(nq)))
+      .sort((a, b) => {
+        const x = SORTS[sort.key](a), y = SORTS[sort.key](b);
+        return (x > y ? 1 : x < y ? -1 : 0) * sort.dir;
+      });
+  }, [data, f, sort]);
+
+  const tot = rows.reduce((s, r) => ({ valore: s.valore + (r.p.valore_bene || 0), agente: s.agente + (r.p.stato === 'persa' ? 0 : r.tot) }), { valore: 0, agente: 0 });
+  const counts = useMemo(() => {
+    const c = { '': 0 };
+    for (const p of data.pratiche) if (!f.anno || String(competenza(p).anno) === f.anno) { c[''] += 1; c[p.stato] = (c[p.stato] || 0) + 1; }
+    return c;
+  }, [data.pratiche, f.anno]);
+
+  const Th = ({ k, children, r }) => html`<th class=${r ? 'r' : ''}><button class="th-sort" onClick=${() => setSort((s) => ({ key: k, dir: s.key === k ? -s.dir : -1 }))}>${children}${sort.key === k && html`<span aria-hidden="true">${sort.dir > 0 ? ' ↑' : ' ↓'}</span>`}</button></th>`;
+
+  const editing = parts[1] === 'nuova' ? { nuova: true } : parts[1] ? data.pratiche.find((p) => p.id === Number(parts[1])) : null;
+
+  return html`<div class="page">
+    <${PageHead} icon="file" crumb="Pratiche" title="Pratiche" sub=${`${rows.length} pratiche · valore beni ${eur(tot.valore, false)} · provvigioni agente ${eur(tot.agente)} (escluse perse)`}
+      actions=${html`<a class="btn primary" href="#/pratiche/nuova"><${Icon} name="plus" />Nuova pratica</a>`} />
+
+    <div class="chips">
+      ${[['', 'Tutte'], ...Object.entries(STATI_PRATICA)].map(([k, l]) => html`<button class=${`chip ${f.stato === k ? 'on' : ''}`} onClick=${() => set('stato')(k)}>${l}<span>${counts[k] || 0}</span></button>`)}
+      <button class=${`chip ${f.stato === 'firmate' ? 'on' : ''}`} onClick=${() => set('stato')('firmate')}>Firmate</button>
+    </div>
+    <div class="filters">
+      <div class="search-box"><${Icon} name="search" /><input placeholder="Cerca cliente, banca, bene, fornitore…" value=${f.q} onInput=${(e) => set('q')(e.target.value)} /></div>
+      <${Select} value=${f.anno} onInput=${set('anno')} placeholder="Tutti gli anni" options=${anni.map((a) => [String(a), String(a)])} />
+      <${Select} value=${f.mese} onInput=${set('mese')} placeholder="Tutti i mesi" options=${MESI.map((m, i) => [String(i + 1), m])} />
+      <${Select} value=${f.tipo} onInput=${set('tipo')} placeholder="Leasing + NLT" options=${[['leasing', 'Leasing'], ['nlt', 'Noleggio lungo termine']]} />
+      <${Select} value=${f.banca} onInput=${set('banca')} placeholder="Tutte le banche" options=${banche.map((b) => [b, b])} />
+    </div>
+
+    <div class="card table-card">
+      ${rows.length ? html`<div class="table-scroll"><table class="table hover">
+        <thead><tr><${Th} k="numero">N°</${Th}><${Th} k="cliente">Cliente / bene</${Th}><th>Banca</th><${Th} k="valore" r>Valore</${Th}><th>Stato</th><${Th} k="competenza">Mese</${Th}><${Th} k="firma">Firma</${Th}><${Th} k="totale" r>Provv. agente</${Th}><th class="c">Pagata</th></tr></thead>
+        <tbody>${rows.map(({ p, cliente, c, tot: t }) => html`<tr key=${p.id} onClick=${() => go(`/pratiche/${p.id}`)} tabindex="0" onKeyDown=${(e) => e.key === 'Enter' && go(`/pratiche/${p.id}`)}>
+          <td class="muted">${p.numero ?? '—'}</td>
+          <td><div class="cell-main"><${Icon} name="file" class="muted" /><div><strong>${cliente}</strong><small class="muted">${[p.tipo === 'nlt' ? 'NLT' : null, p.tipologia_bene, p.fornitore].filter(Boolean).join(' · ') || '—'}</small></div></div></td>
+          <td>${p.banca ?? '—'}</td>
+          <td class="r tab">${eur(p.valore_bene, false)}</td>
+          <td><${Badge} kind=${praticaKind(p.stato)}>${STATI_PRATICA[p.stato]}</${Badge}></td>
+          <td>${c.mese ? `${MESI[c.mese - 1].slice(0, 3)} ${c.anno}` : c.anno ?? '—'}</td>
+          <td>${fdate(p.data_firma)}</td>
+          <td class=${`r tab ${p.stato === 'persa' ? 'strike muted' : ''}`}><strong>${eur(t)}</strong></td>
+          <td class="c">${p.provv_pagata ? html`<span title="Provvigione pagata" class="ok-dot"><${Icon} name="check" size=${14} /></span>` : html`<span class="muted" title="Non pagata">—</span>`}</td>
+        </tr>`)}</tbody>
+      </table></div>` : html`<${Empty} title="Nessuna pratica" icon="file">Modifica i filtri o crea una nuova pratica.</${Empty}>`}
+    </div>
+    ${editing && html`<${PraticaForm} key=${parts[1]} pratica=${editing.nuova ? null : editing} clienteId=${Number(query.get('cliente')) || null} onClose=${() => back('/pratiche')} />`}
+  </div>`;
+}
+
+export function PraticaForm({ pratica, clienteId, onClose }) {
+  const data = useData();
+  const d = derived();
+  const s = data.settings;
+  const now = new Date();
+  const [p, setP] = useState(() => pratica ? { ...pratica } : {
+    tipo: 'leasing', stato: 'in_attesa', anno: now.getFullYear(), mese: now.getMonth() + 1, cliente_id: clienteId,
+    livello_provvigione: 'uninet', quota_mercurio: s.quota_mercurio, quota_agente: s.quota_agente, riscatto_perc: 0.01, data_incarico: now.toISOString().slice(0, 10),
+  });
+  const [ex, setEx] = useState(() => (pratica ? (d.extraBy.get(pratica.id) || []).map(({ tipo, importo, livello }) => ({ tipo, importo, livello })) : []));
+  const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState(null);
+  const set = (k) => (v) => setP((o) => ({ ...o, [k]: v }));
+  const calc = calcPratica(p, ex);
+  const nlt = p.tipo === 'nlt';
+
+  const save = async () => {
+    if (!p.cliente_id) return setErr('Seleziona o crea il cliente.');
+    setSaving(true);
+    try {
+      await savePratica(p, ex.filter((e) => e.importo));
+      onClose();
+    } catch { /* toast già mostrato */ } finally { setSaving(false); }
+  };
+  const remove = async () => {
+    if (!confirm('Eliminare definitivamente questa pratica?')) return;
+    await deleteRecord('pratiche', pratica.id, 'Pratica eliminata');
+    onClose();
+  };
+  const creaCliente = async (nome) => {
+    const c = await saveRecord('clienti', { ragione_sociale: nome.toUpperCase(), stato: 'in_trattativa' }, 'Cliente creato');
+    set('cliente_id')(c.id);
+  };
+  const cliente = d.clientiById.get(p.cliente_id);
+  const steps = [['data_incarico', 'Incarico'], ['data_istruttoria', 'Istruttoria'], ['data_esito', 'Esito'], ['data_firma', 'Firma contratto']];
+
+  return html`<${Drawer} wide title=${pratica ? `Pratica ${pratica.numero ? `n. ${pratica.numero}` : ''} · ${cliente?.ragione_sociale ?? ''}` : 'Nuova pratica'} subtitle=${pratica ? `${nlt ? 'Noleggio lungo termine' : 'Leasing / finanziamento'} · ${STATI_PRATICA[p.stato]}` : null} onClose=${onClose}
+    footer=${html`${pratica && html`<button class="btn danger ghost" onClick=${remove}><${Icon} name="trash" />Elimina</button>`}<span class="grow"></span>${err && html`<span class="err">${err}</span>`}
+      <button class="btn" onClick=${onClose}>Annulla</button><button class="btn primary" disabled=${saving} onClick=${save}><${Icon} name="check" />Salva pratica</button>`}>
+
+    <div class="stepper">${steps.map(([k, l], i) => html`<div class=${`step ${p[k] ? 'done' : ''}`}><span class="dot">${p[k] ? html`<${Icon} name="check" size=${12} />` : i + 1}</span><div><strong>${l}</strong><small class="muted">${fdate(p[k])}</small></div></div>`)}</div>
+
+    <section class="form-section">
+      <h3>Generale</h3>
+      <div class="form-grid">
+        <${Field} label="Tipo"><${Segmented} value=${p.tipo} onInput=${set('tipo')} options=${[['leasing', 'Leasing'], ['nlt', 'NLT']]} /></${Field}>
+        <${Field} label="Stato"><${Select} placeholder=${false} value=${p.stato} onInput=${set('stato')} options=${Object.entries(STATI_PRATICA)} /></${Field}>
+        <${Field} label="Numero pratica"><${TextInput} value=${p.numero} onInput=${set('numero')} /></${Field}>
+        <${Field} label="Cliente *" span="2"><${Combo} value=${p.cliente_id} onInput=${set('cliente_id')} items=${d.clientiItems} placeholder="Cerca o crea cliente…" onCreate=${creaCliente} /></${Field}>
+        <${Field} label="Competenza"><div class="pair"><${Select} placeholder="Mese" value=${p.mese ? String(p.mese) : ''} onInput=${(v) => set('mese')(v ? Number(v) : null)} options=${MESI.map((m, i) => [String(i + 1), m])} /><${NumInput} value=${p.anno} onInput=${set('anno')} step="1" /></div></${Field}>
+      </div>
+    </section>
+
+    <section class="form-section">
+      <h3>${nlt ? 'Veicolo e società NLT' : 'Bene e piano finanziario'}</h3>
+      <div class="form-grid">
+        <${Field} label=${nlt ? 'Società NLT' : 'Banca'}><input class="input" list="banche-list" value=${p.banca ?? ''} onInput=${(e) => set('banca')(e.target.value)} /><datalist id="banche-list">${data.banche.map((b) => html`<option value=${b.nome} />`)}</datalist></${Field}>
+        <${Field} label=${nlt ? 'Vettura' : 'Tipologia di bene'}><${TextInput} value=${p.tipologia_bene} onInput=${set('tipologia_bene')} /></${Field}>
+        <${Field} label="Fornitore"><${TextInput} value=${p.fornitore} onInput=${set('fornitore')} /></${Field}>
+        <${Field} label="Valore bene"><${NumInput} value=${p.valore_bene} onInput=${set('valore_bene')} suffix="€" /></${Field}>
+        ${!nlt && html`
+          <${Field} label="Anticipo" hint="Es. 20%, 1 rata, 12.400 €"><${TextInput} value=${p.anticipo} onInput=${set('anticipo')} /></${Field}>
+          <${Field} label="Durata"><${NumInput} value=${p.durata_mesi} onInput=${set('durata_mesi')} step="1" suffix="mesi" /></${Field}>
+          <${Field} label="Canone mensile"><${NumInput} value=${p.canone_mensile} onInput=${set('canone_mensile')} suffix="€" /></${Field}>
+          <${Field} label="Riscatto"><${PctInput} value=${p.riscatto_perc} onInput=${set('riscatto_perc')} /></${Field}>
+          <${Field} label="Tasso"><div class="pair"><${Select} placeholder="Tipo" value=${p.tasso_tipo} onInput=${set('tasso_tipo')} options=${[['fisso', 'Fisso'], ['variabile', 'Variabile']]} /><${PctInput} value=${p.tasso} onInput=${set('tasso')} /></div></${Field}>
+          <${Field} label="Costo interno"><${NumInput} value=${p.costo_interno} onInput=${set('costo_interno')} suffix="€" /></${Field}>
+          <${Field} label="Sabatini"><${YesNo} value=${p.sabatini} onInput=${set('sabatini')} /></${Field}>
+          <${Field} label="Sabatini (piano fin.)"><${YesNo} value=${p.sabatini_piano} onInput=${set('sabatini_piano')} /></${Field}>
+          <${Field} label="Industria 4.0"><${YesNo} value=${p.industria40} onInput=${set('industria40')} /></${Field}>`}
+      </div>
+    </section>
+
+    <section class="form-section">
+      <h3>Iter della pratica</h3>
+      <div class="form-grid">
+        ${steps.map(([k, l]) => html`<${Field} label=${l}><${DateInput} value=${p[k]} onInput=${set(k)} /></${Field}>`)}
+        <${Field} label="Conta nel firmato" hint="Anche senza data di firma (es. pratica approvata)"><${YesNo} value=${p.firmata} onInput=${set('firmata')} /></${Field}>
+        <${Field} label="Esito / note sulla pratica" span="full"><${TextArea} value=${p.esito_note} onInput=${set('esito_note')} /></${Field}>
+      </div>
+    </section>
+
+    ${!nlt && html`<section class="form-section">
+      <h3>Polizza</h3>
+      <div class="form-grid">
+        <${Field} label="Tipo polizza"><input class="input" list="polizze-list" value=${p.tipo_polizza ?? ''} onInput=${(e) => set('tipo_polizza')(e.target.value)} /><datalist id="polizze-list"><option value="F&I" /><option value="F&I + KASKO 1 ANNO" /><option value="ALL RISK" /></datalist></${Field}>
+        <${Field} label="Canone mensile polizza"><${NumInput} value=${p.canone_polizza} onInput=${set('canone_polizza')} suffix="€" /></${Field}>
+        <${Field} label="Provvigione polizza" hint="Importo lato Mercurio"><${NumInput} value=${p.polizza} onInput=${set('polizza')} suffix="€" /></${Field}>
+        <${Field} label="Premio polizza" hint="Importo lato Mercurio"><${NumInput} value=${p.premio_polizza} onInput=${set('premio_polizza')} suffix="€" /></${Field}>
+        <${Field} label="Polizza pagata?"><${YesNo} value=${p.polizza_pagata} onInput=${set('polizza_pagata')} /></${Field}>
+      </div>
+    </section>`}
+
+    <section class="form-section">
+      <h3>Provvigioni</h3>
+      <div class="form-grid">
+        ${nlt ? html`
+          <${Field} label="Provvigioni totali"><${NumInput} value=${p.provvigione_lorda} onInput=${set('provvigione_lorda')} suffix="€" /></${Field}>
+          <${Field} label="Quota segnalatore" hint=${p.provvigione_lorda ? `Il 10% sarebbe ${eur(p.provvigione_lorda * 0.1)}` : null}><${NumInput} value=${p.quota_segnalatore} onInput=${set('quota_segnalatore')} suffix="€" /></${Field}>`
+        : html`
+          <${Field} label="% provvigione"><${PctInput} value=${p.perc_provvigione} onInput=${set('perc_provvigione')} /></${Field}>
+          <${Field} label="La % è a livello"><${Segmented} value=${p.livello_provvigione || 'uninet'} onInput=${set('livello_provvigione')} options=${[['uninet', 'Uninet'], ['mercurio', 'Mercurio']]} /></${Field}>
+          <${Field} label="Quota Mercurio" hint="Su Uninet"><${PctInput} value=${p.quota_mercurio} onInput=${set('quota_mercurio')} /></${Field}>`}
+        <${Field} label="Quota agente" hint="Su Mercurio"><${PctInput} value=${p.quota_agente} onInput=${set('quota_agente')} /></${Field}>
+        <${Field} label="Provvigione pagata?"><${YesNo} value=${p.provv_pagata} onInput=${set('provv_pagata')} /></${Field}>
+      </div>
+
+      <div class="extra-list">
+        <div class="extra-head"><strong>Compensi extra</strong><small class="muted">Mandato, Sabatini, Iperammortamento, Mediazione…</small>
+          <button class="btn sm" onClick=${() => setEx([...ex, { tipo: 'Mandato', importo: null, livello: 'uninet' }])}><${Icon} name="plus" />Aggiungi</button></div>
+        ${ex.map((e, i) => {
+          const upd = (k) => (v) => setEx(ex.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
+          return html`<div class="extra-row" key=${i}>
+            <input class="input" list="extra-tipi" value=${e.tipo} onInput=${(ev) => upd('tipo')(ev.target.value)} aria-label="Tipo compenso" />
+            <${NumInput} value=${e.importo} onInput=${upd('importo')} suffix="€" aria-label="Importo" />
+            <${Segmented} value=${e.livello} onInput=${upd('livello')} options=${[['uninet', 'Uninet'], ['mercurio', 'Mercurio']]} />
+            <span class="tab r">${eur(calc.extra[i]?.agente)}</span>
+            <button class="icon-btn" onClick=${() => setEx(ex.filter((_, j) => j !== i))} aria-label="Rimuovi"><${Icon} name="trash" /></button>
+          </div>`;
+        })}
+        <datalist id="extra-tipi">${EXTRA_TIPI.map((t) => html`<option value=${t} />`)}</datalist>
+      </div>
+
+      <div class="calc-box">
+        <table class="table compact">
+          <thead><tr><th></th>${!nlt && html`<th class="r">Uninet</th>`}<th class="r">Mercurio</th><th class="r">Agente</th></tr></thead>
+          <tbody>
+            <tr><td>Provvigione</td>${!nlt && html`<td class="r tab">${eur(calc.uninet)}</td>`}<td class="r tab">${eur(calc.mercurio)}</td><td class="r tab">${eur(calc.provvAgente)}</td></tr>
+            ${!nlt && html`<tr><td>Polizza</td><td></td><td class="r tab">${eur(p.polizza || 0)}</td><td class="r tab">${eur(calc.polizzaAgente)}</td></tr>
+            <tr><td>Premio polizza</td><td></td><td class="r tab">${eur(p.premio_polizza || 0)}</td><td class="r tab">${eur(calc.premioAgente)}</td></tr>`}
+            ${calc.extra.map((e) => html`<tr><td>${e.tipo}</td>${!nlt && html`<td class="r tab">${e.livello === 'uninet' ? eur(e.importo) : ''}</td>`}<td class="r tab">${eur(e.mercurio)}</td><td class="r tab">${eur(e.agente)}</td></tr>`)}
+          </tbody>
+          <tfoot><tr><td>Totale</td>${!nlt && html`<td></td>`}<td class="r tab">${eur(calc.totaleMercurio)}<small class="muted block">netto ${eur(calc.nettoMercurio)}</small></td><td class="r tab total">${eur(calc.totaleAgente)}</td></tr></tfoot>
+        </table>
+      </div>
+    </section>
+
+    <section class="form-section">
+      <h3>Referente e note</h3>
+      <div class="form-grid">
+        <${Field} label="Referente"><${TextInput} value=${p.referente_nome} onInput=${set('referente_nome')} /></${Field}>
+        <${Field} label="Telefono"><${TextInput} value=${p.referente_telefono} onInput=${set('referente_telefono')} type="tel" /></${Field}>
+        ${cliente && html`<${Field} label="Scheda cliente"><a class="btn" href=${`#/clienti/${cliente.id}`}><${Icon} name="users" />Apri ${cliente.ragione_sociale}</a></${Field}>`}
+        <${Field} label="Note" span="full"><${TextArea} value=${p.note} onInput=${set('note')} /></${Field}>
+      </div>
+    </section>
+  </${Drawer}>`;
+}
