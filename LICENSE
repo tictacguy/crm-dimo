@@ -1,0 +1,104 @@
+DIMO CRM — LICENZA D'USO NON COMMERCIALE
+Copyright (c) 2026 Tommaso Bredariol. Tutti i diritti riservati.
+
+Il testo in italiano è l'unico vincolante. La traduzione inglese in fondo è solo
+di cortesia: in caso di differenze prevale il testo italiano.
+
+1. OGGETTO E TITOLARITÀ
+   Il software "DIMO CRM" (codice sorgente, interfaccia, grafica, documentazione,
+   struttura del database e ogni versione modificata o derivata, di seguito il
+   "Software") è un'opera dell'ingegno protetta dalla Legge 22 aprile 1941 n. 633
+   sul diritto d'autore e dalle convenzioni internazionali. Tutti i diritti
+   appartengono in via esclusiva a Tommaso Bredariol (di seguito il "Titolare").
+   Il fatto che il codice sia pubblicamente visibile non concede alcun diritto
+   oltre a quelli indicati al punto 2.
+
+2. COSA È CONSENTITO
+   Senza autorizzazione scritta è consentito soltanto:
+   a) leggere e consultare il codice sorgente;
+   b) installarlo ed eseguirlo per uso strettamente personale, di studio o di
+      valutazione, senza alcuno scopo di lucro, diretto o indiretto.
+
+3. COSA È VIETATO
+   Salvo autorizzazione scritta e firmata dal Titolare, è vietato:
+   a) vendere, rivendere, dare in licenza o sublicenza, noleggiare, prestare o
+      cedere a qualsiasi titolo il Software o parti di esso;
+   b) usarlo, anche gratuitamente, nell'ambito di un'attività commerciale,
+      professionale, imprenditoriale o comunque con scopo di lucro, per sé o per
+      terzi, compresa la gestione di clienti, pratiche o provvigioni;
+   c) offrirlo a terzi come servizio, ospitato, in cloud o in qualsiasi altra
+      forma (SaaS);
+   d) copiarlo, distribuirlo o pubblicarlo, anche modificato, al di fuori di
+      quanto consentito al punto 2;
+   e) incorporarlo, in tutto o in parte, in altri prodotti o servizi;
+   f) rimuovere o alterare questa licenza o le indicazioni di titolarità.
+   Ogni uso consentito da un'autorizzazione scritta vale solo per le persone,
+   le finalità e la durata indicate nell'autorizzazione stessa.
+
+4. PENALE E RISARCIMENTO
+   Chi usa, copia, modifica o distribuisce il Software accetta questa licenza.
+   Per ogni violazione del punto 3 il trasgressore deve al Titolare, ai sensi
+   dell'art. 1382 del Codice civile:
+   a) una penale di 50.000,00 euro per ciascuna violazione;
+   b) un'ulteriore penale di 1.000,00 euro per ogni giorno in cui la violazione
+      continua dopo la contestazione scritta;
+   c) la restituzione di tutti i ricavi e gli utili ottenuti grazie al Software.
+   Restano salvi il risarcimento del danno ulteriore, le spese legali e le
+   azioni inibitorie e cautelari (artt. 156 e seguenti L. 633/1941).
+   La duplicazione, la distribuzione, la vendita o la concessione in locazione
+   del Software a fini di lucro sono inoltre reati ai sensi dell'art. 171-bis
+   L. 633/1941, che il Titolare si riserva di denunciare.
+
+5. CESSAZIONE
+   Qualsiasi violazione fa cessare immediatamente e automaticamente ogni diritto
+   concesso dalla presente licenza. Il trasgressore deve smettere di usare il
+   Software e distruggerne tutte le copie.
+
+6. COMPONENTI DI TERZE PARTI
+   Le librerie di terze parti usate dal Software (ad esempio htm, Preact e
+   SheetJS) restano soggette alle rispettive licenze e non sono coperte da
+   questo documento. I file dei preventivatori assicurativi caricati dagli
+   utenti non fanno parte del Software e appartengono ai rispettivi titolari.
+
+7. NESSUNA GARANZIA
+   Il Software è fornito "così com'è", senza garanzie di alcun tipo. Nei limiti
+   consentiti dalla legge, il Titolare non risponde di danni, perdite di dati o
+   errori di calcolo derivanti dal suo uso.
+
+8. LEGGE E FORO
+   Questa licenza è regolata dalla legge italiana. Per ogni controversia è
+   competente in via esclusiva il foro del luogo di residenza del Titolare.
+
+Per richiedere un'autorizzazione all'uso commerciale contattare il Titolare.
+
+-------------------------------------------------------------------------------
+ENGLISH TRANSLATION (for convenience only — the Italian text prevails)
+
+DIMO CRM — NON-COMMERCIAL LICENSE
+Copyright (c) 2026 Tommaso Bredariol. All rights reserved.
+
+1. The Software is protected by Italian copyright law (Law 633/1941) and
+   international treaties. All rights belong exclusively to the Owner. Public
+   visibility of the source code grants no rights beyond section 2.
+2. Without written permission you may only read the source code and run it for
+   strictly personal, study or evaluation purposes, with no direct or indirect
+   commercial purpose.
+3. Without the Owner's signed written permission you may not: sell, resell,
+   license, sublicense, rent, lend or transfer it; use it, even free of charge,
+   in any commercial, professional or for-profit activity; offer it to others as
+   a hosted service (SaaS); copy, distribute or publish it, modified or not,
+   beyond section 2; incorporate it into other products or services; remove or
+   alter this license or ownership notices.
+4. Anyone who uses, copies, modifies or distributes the Software accepts this
+   license. For each breach of section 3 the infringer owes the Owner, under
+   art. 1382 of the Italian Civil Code: a penalty of EUR 50,000 per breach; a
+   further EUR 1,000 for every day the breach continues after written notice;
+   and all revenue and profit obtained through the Software. Further damages,
+   legal costs and injunctive relief remain available. For-profit duplication,
+   distribution, sale or rental is also a criminal offence under art. 171-bis
+   of Law 633/1941.
+5. Any breach automatically and immediately terminates all rights granted.
+6. Third-party libraries remain under their own licenses.
+7. The Software is provided "as is", without warranty of any kind.
+8. Italian law applies. The courts of the Owner's place of residence have
+   exclusive jurisdiction.

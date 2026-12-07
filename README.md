@@ -54,7 +54,7 @@ Nella scheda di una pratica, i pulsanti **PDF** ed **Excel** scaricano la scheda
 - La % può essere a livello **Uninet** (Mercurio = Uninet × quota Mercurio) oppure già a livello **Mercurio**.
 - Agente = Mercurio × quota agente. Le quote predefinite (70% / 70%) si cambiano in Impostazioni. Ogni pratica conserva le proprie quote, ad esempio il 50% di MOLINARI SCAVI.
 - Gli importi di polizza, premio ed extra seguono la stessa catena.
-- NLT: Mercurio = provvigioni totali − quota segnalatore.
+- NLT: le provvigioni totali si inseriscono come importo oppure come % del valore del veicolo (selettore *Importo / % del valore*). Mercurio = provvigioni totali − quota segnalatore.
 - Una pratica conta nel **firmato** quando ha la data di firma, quando è conclusa oppure quando è segnata *Conta nel firmato*. L'import prende questo segno dalla colonna FIRMATO del foglio OBIETTIVI.
 
 ## Selettore dell'anno
@@ -96,7 +96,7 @@ La pagina **Preventivatore polizze** calcola i preventivi con i file Excel origi
 
 1. **Carica i file** la prima volta: trascina i 5 file `.xlsx` nella pagina, oppure usa **File tariffe**. Il tipo si riconosce dal nome del file (B1…C5). I file restano solo nella cartella dati del CRM (`/data/polizze`), non nel repository. Per aggiornare le tariffe, carica di nuovo il file.
 2. **Compila il modulo**. Con *Compila dal cliente* scegli un cliente del CRM e il modulo si riempie con ragione sociale, partita IVA, codice fiscale (se manca, usa la partita IVA), nome e cognome del referente, indirizzo, CAP, comune, provincia, email e telefono. Se nell'anagrafica manca qualche dato, un avviso dice quale. I campi che non servono restano nascosti: ad esempio la protezione del credito compare solo se la attivi.
-3. A destra vedi in tempo reale il **totale cliente**, la rata, TAN e TAEG e, nella parte *Solo per te*, il listino, lo sconto e la **provvigione collaboratore**. Se uno sconto supera il massimo consentito compare un avviso.
+3. A destra vedi in tempo reale il **prezzo della polizza** (totale cliente), la rata, TAN e TAEG. Nella parte *Solo per te* ci sono il listino, lo sconto, la provvigione Mercurio (la "provvigione collaboratore" del file) e **la tua provvigione**: la provvigione Mercurio per la quota agente impostata in Impostazioni, come per le polizze nelle pratiche (1.000 → tu 700). Su schermi stretti prezzo e provvigione restano in una barra in basso. Se uno sconto supera il massimo consentito compare un avviso.
 4. In basso c'è l'**anteprima dei documenti** con la grafica del file Excel (proposta cliente, modulo di adesione, incarico, privacy, questionari, allegati IVASS e scheda interna). **Stampa / PDF** stampa il documento scelto in formato A4, oppure lo salva come PDF.
 
 Il calcolo usa le formule dei file così come sono: i risultati coincidono con quelli del foglio originale. I valori che nei file venivano da altri fogli Google (tariffe, testi) sono quelli salvati nel file al momento dell'esportazione. Per avere tariffe nuove bisogna caricare file nuovi.
@@ -148,3 +148,7 @@ L'aggiornamento riguarda il codice dell'app (`server/`, `public/`, dipendenze). 
   Fallo solo su una rete fidata, perché il CRM non ha login.
 - Sviluppo senza Docker: `npm install && npm start` (porta 3000). `npm start` avvia `server/launcher.js`, che gestisce riavvii e aggiornamenti. Test: `npm test`. I test sui file reali (import e preventivatori) partono solo se i file `.xlsx` sono nella cartella `sources/`, che è esclusa da git.
 - Il preventivatore polizze (`server/polizze/`) ricalcola i file Excel con un motore di formule interno (`formula.js`) e disegna i fogli come pagine HTML (`layout.js`). In `spec.js` ci sono, per ogni tipo, i campi del modulo, i risultati e i documenti.
+
+## Licenza
+
+Tutti i diritti riservati. Il codice è consultabile e si può usare solo a scopo personale e non commerciale. Vendita, rivendita, uso in attività commerciali o professionali e offerta come servizio richiedono l'autorizzazione scritta del titolare. Le violazioni comportano le penali previste. Il testo completo è nel file [LICENSE](LICENSE).

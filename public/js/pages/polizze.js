@@ -3,6 +3,7 @@
 import { html, useState, useEffect, useLayoutEffect, useRef, useMemo } from '/vendor/preact.js';
 import { Icon, PageHead, Field, TextInput, NumInput, DateInput, Combo, Empty, Modal, toast, eur, pct, fdate } from '../ui.js';
 import { useData, api } from '../store.js';
+import { n } from '../calc.js';
 
 const KEY = (id) => `crm-polizza-${id}`;
 const loadValori = (id) => {
@@ -165,6 +166,10 @@ function Preventivo({ tipo }) {
   const principale = risultati.find((r) => r.principale);
   const cliente = risultati.filter((r) => !r.interno && !r.principale);
   const interni = risultati.filter((r) => r.interno);
+  // La provvigione del foglio è a livello Mercurio: all'agente va la sua quota, come per le polizze nelle pratiche.
+  const qa = n(data.settings.quota_agente, 0.7);
+  const provv = risultati.find((r) => r.provvigione);
+  const tua = provv && { etichetta: `La tua provvigione (${pct(qa)})`, formato: 'eur', valore: typeof provv.valore === 'number' ? provv.valore * qa : null };
   const docInfo = schema.documenti.find((d) => d.foglio === doc);
 
   return html`<div class="polizza-wrap"><div class="polizza-grid">
@@ -197,10 +202,15 @@ function Preventivo({ tipo }) {
         <div class="riepilogo-rows">${cliente.map((r) => html`<div class="res-row"><span>${r.etichetta}</span><span class="tab">${fmt(r)}</span></div>`)}</div>
         ${interni.length > 0 && html`<div class="riepilogo-interno">
           <small class="muted"><${Icon} name="eye" size=${12} /> Solo per te</small>
-          ${interni.map((r) => html`<div class=${`res-row ${r.evidenza ? 'strong' : ''}`}><span>${r.etichetta}</span><span class="tab">${fmt(r)}</span></div>`)}
+          ${interni.map((r) => html`<div class="res-row"><span>${r.etichetta}</span><span class="tab">${fmt(r)}</span></div>`)}
+          ${tua && html`<div class="res-row strong"><span>${tua.etichetta}</span><span class="tab">${fmt(tua)}</span></div>`}
         </div>`}
       </div>
     </aside>
+    <div class=${`card polizza-bar ${busy ? 'busy' : ''}`} aria-hidden="true">
+      <div><small class="muted">Prezzo polizza</small><strong class="tab">${principale ? fmt(principale) : '—'}</strong></div>
+      ${tua && html`<div><small class="muted">La tua provvigione</small><strong class="tab">${fmt(tua)}</strong></div>`}
+    </div>
     </div>
 
     <section class="card polizza-docs">

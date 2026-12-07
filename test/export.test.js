@@ -3,10 +3,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as XLSX from 'xlsx';
 import { exportPratica, exportPraticaPdf, schedaPratica } from '../server/exporter.js';
-import { riepilogoAnno, riepilogoTutto } from '../public/js/calc.js';
+import { calcPratica, riepilogoAnno, riepilogoTutto } from '../public/js/calc.js';
 
 const pratica = { id: 1, numero: '7', tipo: 'leasing', stato: 'conclusa', anno: 2026, mese: 3, banca: 'IFIS', valore_bene: 100000, perc_provvigione: 0.01, livello_provvigione: 'uninet', quota_mercurio: 0.7, quota_agente: 0.7, data_firma: '2026-03-10', note: 'Cliente (storico) – rinnovo à €' };
 const cliente = { ragione_sociale: 'ROSSI SRL' };
+const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, `${a} ≠ ${b}`);
 
 test('scheda pratica: catena Uninet → Mercurio → agente', () => {
   const s = schedaPratica(pratica, cliente, []);
@@ -34,7 +35,6 @@ test('riepilogo: pratiche senza mese contano nell\'anno, "Tutto" somma gli anni'
   const pr = [{ ...pratica }, { ...pratica, id: 2, mese: null, data_firma: null }, { ...pratica, id: 3, anno: 2025, mese: 5 }];
   const extra = new Map();
   const r26 = riepilogoAnno(2026, pr, extra, [], [], 0);
-  const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, `${a} ≠ ${b}`);
   close(r26.firmato, 980);
   close(r26.senzaMese.firmato, 490);
   const tutto = riepilogoTutto(pr, extra, [{ data: '2025-02-01', importo: 100 }], [{ anno: 2026, mese: 0, importo: 5000 }], 0);
@@ -42,4 +42,16 @@ test('riepilogo: pratiche senza mese contano nell\'anno, "Tutto" somma gli anni'
   close(tutto.firmato, 1470);
   assert.equal(tutto.incassato, 100);
   assert.equal(tutto.obiettivoAnnuale, 5000);
+});
+
+test('NLT: provvigioni totali come importo oppure come % del valore del veicolo', () => {
+  const nlt = { tipo: 'nlt', valore_bene: 35000, quota_segnalatore: 347.2, quota_agente: 0.7 };
+  // Come nel RIEPILOGO 25: 35.000 × 9,92% = 3.472 → Mercurio 3.124,80 → agente 2.187,36
+  const perc = calcPratica({ ...nlt, perc_provvigione: 0.0992, provvigione_lorda: 999 });
+  close(perc.uninet, 3472);
+  close(perc.totaleAgente, 2187.36);
+  close(calcPratica({ ...nlt, provvigione_lorda: 3472 }).totaleAgente, 2187.36);
+  const s = schedaPratica({ ...nlt, id: 3, perc_provvigione: 0.0992 }, cliente, []);
+  const eco = s.sezioni.find((x) => x.titolo === 'Economics').righe;
+  close(eco.find((r) => r.label === 'Provvigioni totali').v, 3472);
 });

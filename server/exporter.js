@@ -24,7 +24,7 @@ export function exportWorkbook(all) {
       'Tipo polizza': p.tipo_polizza, 'Canone polizza': p.canone_polizza, 'Tipo tasso': p.tasso_tipo, Tasso: p.tasso,
       Sabatini: yn(p.sabatini), 'Sabatini (piano)': yn(p.sabatini_piano), '4.0': yn(p.industria40), 'Costo interno': p.costo_interno,
       Incarico: p.data_incarico, Istruttoria: p.data_istruttoria, Esito: p.data_esito, Firma: p.data_firma, 'Note esito': p.esito_note,
-      '% provvigione': p.perc_provvigione, 'Livello %': p.livello_provvigione, 'Provv. lorda NLT': p.provvigione_lorda, 'Quota segnalatore': p.quota_segnalatore,
+      '% provvigione': p.perc_provvigione, 'Livello %': p.livello_provvigione, 'Provv. lorda NLT': p.tipo === 'nlt' ? round(c.uninet) : null, 'Quota segnalatore': p.quota_segnalatore,
       Polizza: p.polizza, 'Premio polizza': p.premio_polizza, 'Quota Mercurio': p.quota_mercurio, 'Quota agente': p.quota_agente,
       Extra: ex.map((e) => `${e.tipo}: ${e.importo} (${e.livello})`).join('; '),
       'Provv. Uninet': round(c.uninet), 'Provv. Mercurio': round(c.mercurio), 'Totale Mercurio netto': round(c.nettoMercurio), 'TOTALE AGENTE': round(c.totaleAgente),
@@ -90,7 +90,8 @@ export function schedaPratica(p, cliente, extras) {
   r('Costo interno', p.costo_interno, 'eur');
   sez('Economics');
   if (nlt) {
-    r('Provvigione lorda', p.provvigione_lorda, 'eur');
+    if (p.perc_provvigione != null) r('% sul valore del veicolo', p.perc_provvigione, 'pct');
+    r('Provvigioni totali', c.uninet, 'eur');
     r('Quota segnalatore', p.quota_segnalatore, 'eur');
   } else {
     r('% provvigione', p.perc_provvigione, 'pct');

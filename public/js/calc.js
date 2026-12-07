@@ -34,7 +34,8 @@ export const MESI = ['Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno
  * Catena provvigionale di una pratica, come nei blocchi del RIEPILOGO:
  *  - leasing, livello "uninet":   Uninet = % × valore; Mercurio = Uninet × quota_mercurio
  *  - leasing, livello "mercurio": Mercurio = % × valore (la % è già al livello Mercurio)
- *  - nlt: Mercurio = provvigione lorda − quota segnalatore
+ *  - nlt: Mercurio = provvigioni totali − quota segnalatore; le provvigioni totali sono un importo
+ *    oppure, se c'è la %, % × valore del veicolo
  *  Agente = Mercurio × quota_agente. Polizza e premio sono importi a livello Mercurio.
  *  Gli extra (mandato, sabatini, iperammortamento, mediazione…) seguono la stessa catena.
  */
@@ -44,7 +45,8 @@ export function calcPratica(p, extras = []) {
   let uninet = 0;
   let mercurio = 0;
   if (p.tipo === 'nlt') {
-    uninet = n(p.provvigione_lorda);
+    uninet = p.perc_provvigione !== null && p.perc_provvigione !== undefined && p.perc_provvigione !== ''
+      ? n(p.valore_bene) * n(p.perc_provvigione) : n(p.provvigione_lorda);
     mercurio = uninet - n(p.quota_segnalatore);
   } else if (p.livello_provvigione === 'mercurio') {
     mercurio = n(p.valore_bene) * n(p.perc_provvigione);

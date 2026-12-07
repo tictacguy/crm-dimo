@@ -2,6 +2,7 @@
   "name": "dimo-crm",
   "version": "1.0.0",
   "private": true,
+  "license": "SEE LICENSE IN LICENSE",
   "description": "CRM pratiche leasing/NLT con import da Excel",
   "type": "module",
   "engines": { "node": ">=22.13" },

@@ -70,7 +70,7 @@ function beniStrumentali({ titolo, riconosci, rigaProposta, icona }) {
       { cella: 'H3', etichetta: 'Data del preventivo', sezione: 'pagamento', tipo: 'date' },
     ],
     risultati: [
-      { cella: 'H30', etichetta: 'Totale cliente', formato: 'eur', principale: true },
+      { cella: 'H30', etichetta: 'Prezzo polizza · totale cliente', formato: 'eur', principale: true },
       { cella: 'H33', etichetta: 'Rata mensile', formato: 'eur' },
       { cella: 'F30', etichetta: 'Da finanziare', formato: 'eur' },
       { cella: 'H35', etichetta: 'TAN', formato: 'pct' },
@@ -78,7 +78,7 @@ function beniStrumentali({ titolo, riconosci, rigaProposta, icona }) {
       { cella: 'H27', etichetta: 'Prezzo di listino', formato: 'eur', interno: true },
       { cella: 'H29', etichetta: 'Sconto applicato', formato: 'eur', interno: true },
       { cella: 'H34', etichetta: 'Tasso cliente', formato: 'pct', interno: true },
-      { cella: 'J3', etichetta: 'Provvigione collaboratore', formato: 'eur', interno: true, evidenza: true },
+      { cella: 'J3', etichetta: 'Provvigione Mercurio (collaboratore)', formato: 'eur', interno: true, provvigione: true },
     ],
     avvisi: [['E18'], ['E23'], ['E29', 'Anticipo'], ['F35'], ['F36']],
     documenti: [
@@ -166,7 +166,7 @@ function veicoli({ titolo, riconosci, icona, b1, maxSconto2, clienteFino, tipoVe
       { cella: 'H3', etichetta: 'Data del preventivo', sezione: 'pagamento', tipo: 'date' },
     ],
     risultati: [
-      { cella: out.totale, etichetta: 'Totale cliente', formato: 'eur', principale: true },
+      { cella: out.totale, etichetta: 'Prezzo polizza · totale cliente', formato: 'eur', principale: true },
       { cella: out.rata, etichetta: 'Rata mensile', formato: 'eur' },
       { cella: out.finanziare, etichetta: 'Da finanziare', formato: 'eur' },
       { cella: out.tan, etichetta: 'TAN', formato: 'pct' },
@@ -174,7 +174,7 @@ function veicoli({ titolo, riconosci, icona, b1, maxSconto2, clienteFino, tipoVe
       { cella: out.listino, etichetta: 'Prezzo di listino', formato: 'eur', interno: true },
       { cella: out.sconto, etichetta: 'Sconto applicato', formato: 'eur', interno: true },
       { cella: out.tasso, etichetta: 'Tasso cliente', formato: 'pct', interno: true },
-      { cella: 'J3', etichetta: 'Provvigione collaboratore', formato: 'eur', interno: true, evidenza: true },
+      { cella: 'J3', etichetta: 'Provvigione Mercurio (collaboratore)', formato: 'eur', interno: true, provvigione: true },
     ],
     avvisi: out.avvisi,
     documenti: [

@@ -558,9 +558,15 @@ details { margin-top: 8px; font-size: 13px; }
 .file-row:last-child { border-bottom: 0; }
 .file-row .grow { flex: 1; display: flex; flex-direction: column; }
 .file-row .ok-ico { color: var(--good, #1f8a4c); }
+/* Su schermi stretti il riepilogo finisce sotto il modulo: prezzo e provvigione restano visibili in una barra in basso. */
+.polizza-bar { display: none; }
 @media (max-width: 1100px) {
   .polizza-grid { grid-template-columns: 1fr; }
   .polizza-side { position: static; }
+  .polizza-bar { display: flex; gap: 24px; position: sticky; bottom: 12px; z-index: 5; padding: 10px 16px; box-shadow: 0 6px 24px rgba(0,0,0,.12); }
+  .polizza-bar div { display: flex; flex-direction: column; }
+  .polizza-bar strong { font-size: 17px; }
+  .polizza-bar.busy strong { opacity: .45; }
 }
 @media print {
   @page { size: A4; margin: 8mm; }

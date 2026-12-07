@@ -1,7 +1,7 @@
 import { html, useState, useMemo } from '/vendor/preact.js';
 import { Icon, PageHead, Badge, Drawer, Field, TextInput, TextArea, NumInput, PctInput, DateInput, Select, YesNo, Segmented, Combo, Empty, StatoPicker, eur, pct, fdate, norm, praticaKind } from '../ui.js';
 import { useData, derived, savePratica, saveRecord, deleteRecord, go, back } from '../store.js';
-import { calcPratica, STATI_PRATICA, MESI, isFirmata, isKO, competenza, livelloPerBanca } from '../calc.js';
+import { calcPratica, STATI_PRATICA, MESI, isFirmata, isKO, competenza, livelloPerBanca, n } from '../calc.js';
 
 const EXTRA_TIPI = ['Mandato', 'Sabatini', 'Iperammortamento', 'Mediazione', 'Altro'];
 const SORTS = {
@@ -106,6 +106,16 @@ export function PraticaForm({ pratica, clienteId, onClose }) {
   const setBanca = (banca) => setP((o) => ({ ...o, banca, ...(o.tipo !== 'nlt' && banca ? { livello_provvigione: livelloPerBanca(banca) } : {}) }));
   const calc = calcPratica(p, ex);
   const nlt = p.tipo === 'nlt';
+  // NLT: provvigioni totali come importo oppure come % del valore del veicolo. Cambiando modo converto il valore;
+  // l'importo resta salvato finché non c'è una % (senza valore del veicolo non si perde nulla).
+  const [modoPerc, setModoPerc] = useState(null);
+  const percNlt = modoPerc ?? p.perc_provvigione != null;
+  const setPercNlt = (perc) => {
+    setModoPerc(perc);
+    setP((o) => (perc
+      ? { ...o, perc_provvigione: n(o.valore_bene) && n(o.provvigione_lorda) ? Math.round((o.provvigione_lorda / o.valore_bene) * 1e6) / 1e6 : null }
+      : { ...o, provvigione_lorda: calc.uninet ? Math.round(calc.uninet * 100) / 100 : null, perc_provvigione: null }));
+  };
 
   const save = async () => {
     if (!p.cliente_id) return setErr('Seleziona o crea il cliente.');
@@ -200,8 +210,11 @@ export function PraticaForm({ pratica, clienteId, onClose }) {
       <h3>Provvigioni</h3>
       <div class="form-grid">
         ${nlt ? html`
-          <${Field} label="Provvigioni totali"><${NumInput} value=${p.provvigione_lorda} onInput=${set('provvigione_lorda')} suffix="€" /></${Field}>
-          <${Field} label="Quota segnalatore" hint=${p.provvigione_lorda ? `Il 10% sarebbe ${eur(p.provvigione_lorda * 0.1)}` : null}><${NumInput} value=${p.quota_segnalatore} onInput=${set('quota_segnalatore')} suffix="€" /></${Field}>`
+          <${Field} label="Provvigioni totali come"><${Segmented} value=${percNlt ? 'perc' : 'importo'} onInput=${(v) => setPercNlt(v === 'perc')} options=${[['importo', 'Importo'], ['perc', '% del valore']]} /></${Field}>
+          ${percNlt
+            ? html`<${Field} label="% sul valore del veicolo" hint=${n(p.valore_bene) ? `Provvigioni totali ${eur(calc.uninet)}` : 'Inserisci il valore bene nella sezione sopra'}><${PctInput} value=${p.perc_provvigione} onInput=${set('perc_provvigione')} /></${Field}>`
+            : html`<${Field} label="Provvigioni totali"><${NumInput} value=${p.provvigione_lorda} onInput=${set('provvigione_lorda')} suffix="€" /></${Field}>`}
+          <${Field} label="Quota segnalatore" hint=${calc.uninet ? `Il 10% sarebbe ${eur(calc.uninet * 0.1)}` : null}><${NumInput} value=${p.quota_segnalatore} onInput=${set('quota_segnalatore')} suffix="€" /></${Field}>`
         : html`
           <${Field} label="% provvigione"><${PctInput} value=${p.perc_provvigione} onInput=${set('perc_provvigione')} /></${Field}>
           <${Field} label="La % è a livello" hint=${p.livello_provvigione === 'mercurio' ? 'Mercurio (IFIS): 1.000 → tu 700' : 'Uninet: 1.000 → Mercurio 700 → tu 490'}><${Segmented} value=${p.livello_provvigione || 'uninet'} onInput=${set('livello_provvigione')} options=${[['uninet', 'Uninet'], ['mercurio', 'Mercurio']]} /></${Field}>
