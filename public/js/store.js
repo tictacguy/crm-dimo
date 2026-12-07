@@ -1,5 +1,6 @@
 import { useState, useEffect } from '/vendor/preact.js';
 import { toast } from './ui.js';
+import { chiaveFornitore } from './calc.js';
 
 // Stato globale: tutti i dati vengono caricati una volta (dataset piccolo) e aggiornati dopo ogni modifica.
 let data = null;
@@ -30,7 +31,17 @@ export function derived() {
   const praticheByCliente = new Map();
   for (const p of data.pratiche) praticheByCliente.set(p.cliente_id, [...(praticheByCliente.get(p.cliente_id) || []), p]);
   const clientiItems = data.clienti.map((c) => ({ id: c.id, label: c.ragione_sociale, sub: [c.provincia, c.referente].filter(Boolean).join(' · ') }));
-  derivedCache = { extraBy, clientiById, praticheByCliente, clientiItems };
+  // Le pratiche indicano il fornitore per nome: le collego alla scheda con lo stesso nome.
+  const praticheByFornitore = new Map();
+  for (const p of data.pratiche) {
+    const k = chiaveFornitore(p.fornitore);
+    if (k) praticheByFornitore.set(k, [...(praticheByFornitore.get(k) || []), p]);
+  }
+  const offerteByFornitore = new Map();
+  for (const o of data.offerte) offerteByFornitore.set(o.fornitore_id, [...(offerteByFornitore.get(o.fornitore_id) || []), o]);
+  const fornitoriById = new Map(data.fornitori.map((f) => [f.id, f]));
+  const fornitoriItems = data.fornitori.map((f) => ({ id: f.id, label: f.ragione_sociale, sub: f.categoria || '' }));
+  derivedCache = { extraBy, clientiById, praticheByCliente, clientiItems, praticheByFornitore, offerteByFornitore, fornitoriById, fornitoriItems };
   return derivedCache;
 }
 
@@ -91,6 +102,8 @@ export const deleteRecord = (table, id, okMsg = 'Eliminato') =>
     data = { ...data, [table]: data[table].filter((r) => r.id !== id) };
     if (table === 'clienti') data.allegati = data.allegati.filter((a) => a.cliente_id !== id);
     if (table === 'pratiche') data.extra = data.extra.filter((e) => e.pratica_id !== id);
+    if (table === 'fornitori') data.offerte = data.offerte.filter((o) => o.fornitore_id !== id);
+    if (table === 'clienti') data.offerte = data.offerte.map((o) => (o.cliente_id === id ? { ...o, cliente_id: null } : o));
     if (table === 'pratiche' || table === 'clienti') {
       const key = table === 'pratiche' ? 'pratica_id' : 'cliente_id';
       data.attivita = data.attivita.map((a) => (a[key] === id ? { ...a, [key]: null } : a));
@@ -100,7 +113,7 @@ export const deleteRecord = (table, id, okMsg = 'Eliminato') =>
     refreshCliente(clienteId);
   }, okMsg);
 
-export const savePratica = (p, extra) =>
+export const savePratica = (p, extra, okMsg = 'Pratica salvata') =>
   guard(async () => {
     const { id, ...fields } = p;
     const r = id ? await api('PUT', `pratiche/${id}`, { ...fields, extra }) : await api('POST', 'pratiche', { ...fields, extra });
@@ -112,7 +125,7 @@ export const savePratica = (p, extra) =>
     mergeCliente(r.cliente);
     emit();
     return r.pratica;
-  }, 'Pratica salvata');
+  }, okMsg);
 
 /** Carica uno o più file come allegati del cliente (uno per richiesta, max 25 MB ciascuno). */
 export async function uploadAllegati(clienteId, files) {

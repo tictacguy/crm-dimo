@@ -1,13 +1,13 @@
 // Timeline del cliente: ogni modifica a cliente, pratiche, attività e allegati lascia un evento
 // e aggiorna la data di "ultima modifica" del cliente.
-import { STATI_CLIENTE, STATI_PRATICA } from '../public/js/calc.js';
+import { STATI_CLIENTE, STATI_PRATICA, FORME_GIURIDICHE } from '../public/js/calc.js';
 
 /** Data odierna nel fuso italiano (il container gira in UTC). */
 export const oggiItalia = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Rome' }).format(new Date());
 
 const LABELS = {
   clienti: {
-    ragione_sociale: 'Ragione sociale', settore: 'Settore', provincia: 'Provincia', referente: 'Referente', email: 'Email', telefono: 'Telefono',
+    ragione_sociale: 'Ragione sociale', forma_giuridica: 'Tipologia società', settore: 'Settore', provincia: 'Provincia', referente: 'Referente', email: 'Email', telefono: 'Telefono',
     stato: 'Stato', mail_inviata: 'Mail mandata', data_primo_contatto: 'Primo contatto', follow_up: 'Follow-up', quando_acquistare: 'Quando vuole acquistare',
     note: 'Cosa mi ha detto', note_extra: 'Altre note',
   },
@@ -22,6 +22,7 @@ const LONG = new Set(['note', 'note_extra', 'esito_note', 'telefono', 'email']);
 function fmt(col, v) {
   if (v === null || v === undefined || v === '') return '—';
   if (col === 'stato') return STATI_PRATICA[v] || STATI_CLIENTE[v] || v;
+  if (col === 'forma_giuridica') return FORME_GIURIDICHE[v] || v;
   if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return `${v.slice(8, 10)}/${v.slice(5, 7)}/${v.slice(0, 4)}`;
   if (['mail_inviata', 'firmata', 'provv_pagata', 'polizza_pagata'].includes(col)) return v ? 'Sì' : 'No';
   if (col === 'perc_provvigione') return `${Math.round(v * 10000) / 100}%`;

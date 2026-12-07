@@ -1,7 +1,8 @@
 import { html, useState, useMemo } from '/vendor/preact.js';
 import { Icon, PageHead, StatCard, Badge, MonthChart, Meter, Empty, eur, fdate, today, addDays, praticaKind } from '../ui.js';
-import { useData, derived, saveRecord, go, logEvento } from '../store.js';
-import { riepilogoAnno, riepilogoTutto, calcPratica, competenza, isAttiva, daRichiamare, STATI_PRATICA, STATI_CLIENTE, GIORNI_RICHIAMO } from '../calc.js';
+import { useData, derived, saveRecord, savePratica, go, logEvento } from '../store.js';
+import { AvanzamentoContratto } from './pratiche.js';
+import { riepilogoAnno, riepilogoTutto, calcPratica, competenza, isAttiva, daRichiamare, contratto, STATI_PRATICA, STATI_CLIENTE, GIORNI_RICHIAMO } from '../calc.js';
 import { UpdateBanner } from '../update.js';
 
 const ORDINE = { oggi: 0, prossimi: 1, scaduti: 2 };
@@ -46,6 +47,16 @@ export function Dashboard() {
     ? saveRecord('attivita', { id: t.a.id, completata: 1 }, 'Attività segnata come fatta')
     : saveRecord('clienti', { id: t.cliente.id, follow_up: null }, 'Follow-up rimosso'));
   const nome = (data.settings.nome_utente || '').split(' ')[0];
+  // Contratti delle pratiche concluse: promemoria a metà, 75%, 6 mesi prima della scadenza e alla scadenza.
+  const contratti = data.pratiche.map((p) => ({ p, c: contratto(p, oggi) })).filter((x) => x.c).sort((a, b) => a.c.fine.localeCompare(b.c.fine));
+  const daRicontattare = contratti.filter((x) => x.c.daGestire).sort((a, b) => b.c.tappa.data.localeCompare(a.c.tappa.data));
+  const senzaDati = data.pratiche.filter((p) => p.stato === 'conclusa' && !contratto(p, oggi)).length;
+  const [vistaContratti, setVistaContratti] = useState('');
+  const listaContratti = vistaContratti === 'tutti' ? contratti : daRicontattare;
+  const gestito = (x, chiamata) => {
+    if (chiamata && x.p.cliente_id) logEvento(x.p.cliente_id, 'chiamata', `Ricontattato: ${x.c.tappa.titolo.toLowerCase()} (${x.p.tipologia_bene || 'pratica'})`);
+    return savePratica({ id: x.p.id, scadenza_vista: x.c.tappa.key }, undefined, chiamata ? null : 'Promemoria tolto');
+  };
 
   if (!data.pratiche.length && !data.clienti.length) {
     return html`<div class="page"><${PageHead} icon="grid" crumb="Dashboard" title=${`Benvenuto${nome ? ` ${nome}` : ''}!`} /><${UpdateBanner} />
@@ -117,6 +128,28 @@ export function Dashboard() {
           <button class="btn sm" onClick=${() => saveRecord('clienti', { id: c.id, follow_up: addDays(oggi, 7) }, 'Follow-up fissato tra 7 giorni')}>Follow-up +7</button>
         </div>
       </div>`)}</div>` : html`<${Empty} icon="check" title="Nessuno da richiamare">Tutti i contatti sono stati sentiti nelle ultime ${GIORNI_RICHIAMO / 7} settimane o hanno un follow-up fissato.</${Empty}>`}
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>Contratti <span class="muted">· occasioni per ricontattare i clienti</span></h2></div>
+      <div class="chips todo-filters">
+        <button class=${`chip ${!vistaContratti ? 'on' : ''} ${daRicontattare.length ? 'warn' : ''}`} onClick=${() => setVistaContratti('')}>Da ricontattare<span>${daRicontattare.length}</span></button>
+        <button class=${`chip ${vistaContratti === 'tutti' ? 'on' : ''}`} onClick=${() => setVistaContratti('tutti')}>Tutti i contratti<span>${contratti.length}</span></button>
+      </div>
+      ${listaContratti.length ? html`<div class="todo-grid">${listaContratti.slice(0, vistaContratti ? 40 : 12).map((x) => html`<div class="todo card" key=${x.p.id}>
+        <div class="todo-top"><span class=${`pill ${x.c.tappa && ['scadenza', 'scaduto'].includes(x.c.tappa.key) ? 'late' : ''}`}><${Icon} name="clock" size=${12} />${x.c.tappa ? x.c.tappa.titolo : `Al ${Math.round(x.c.perc * 100)}%`}</span><small class="muted">${x.p.tipo === 'nlt' ? 'NLT' : 'Leasing'}</small></div>
+        <strong>${d.clientiById.get(x.p.cliente_id)?.ragione_sociale ?? '—'}</strong>
+        <p class="muted">${[x.p.tipologia_bene, x.p.banca, `${x.p.durata_mesi} mesi`].filter(Boolean).join(' · ')}</p>
+        <${AvanzamentoContratto} c=${x.c} compatto />
+        <div class="todo-actions">
+          ${x.c.daGestire && html`<button class="btn primary sm" onClick=${() => gestito(x, true)} title="Registra la chiamata nello storico del cliente e togli il promemoria"><${Icon} name="check" />Ho ricontattato</button>`}
+          <button class="btn sm" onClick=${() => go(`/pratiche/${x.p.id}`)}>Pratica</button>
+          ${x.p.cliente_id && html`<button class="btn sm" onClick=${() => go(`/clienti/${x.p.cliente_id}`)}>Cliente</button>`}
+          ${x.c.daGestire && html`<button class="btn ghost sm" title="Togli il promemoria senza registrare la chiamata" onClick=${() => gestito(x, false)}><${Icon} name="x" />Ignora</button>`}
+        </div>
+      </div>`)}</div>`
+      : html`<${Empty} icon="check" title=${contratti.length ? 'Nessun contratto da ricontattare' : 'Nessun contratto da seguire'}>${contratti.length ? 'I promemoria arrivano a metà contratto, al 75%, 6 mesi prima della scadenza e alla scadenza.' : 'Nelle pratiche concluse inserisci data firma e durata del contratto: qui comparirà quando ricontattare il cliente.'}</${Empty}>`}
+      ${senzaDati > 0 && html`<p class="muted small">${senzaDati} pratiche concluse non hanno data firma o durata: <a class="link" href="#/pratiche">completale</a> per ricevere i promemoria.</p>`}
     </div>
   </div>`;
 }

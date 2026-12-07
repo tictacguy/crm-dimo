@@ -1,7 +1,9 @@
 import { html, useState, useMemo, useEffect } from '/vendor/preact.js';
 import { Icon, PageHead, Badge, Drawer, Field, TextInput, TextArea, DateInput, Select, YesNo, MultiInput, Empty, eur, fdate, norm, today, addDays, ago, fsize, clienteKind, praticaKind } from '../ui.js';
 import { useData, derived, saveRecord, deleteRecord, go, back, api, uploadAllegati, deleteAllegato, logEvento } from '../store.js';
-import { STATI_CLIENTE, STATI_PRATICA, calcPratica, daRichiamare, GIORNI_RICHIAMO } from '../calc.js';
+import { STATI_CLIENTE, STATI_PRATICA, FORME_GIURIDICHE, formaDaNome, calcPratica, daRichiamare, GIORNI_RICHIAMO } from '../calc.js';
+import { TabellaOfferte, OffertaForm } from './fornitori.js';
+import { DocumentiCliente } from './documenti.js';
 
 const PAGE = 100;
 const CHIUSI = ['non_interessato', 'chiuso_perso'];
@@ -121,6 +123,8 @@ function ClienteForm({ cliente, onClose }) {
   const pratiche = cliente ? d.praticheByCliente.get(cliente.id) || [] : [];
   const attivita = cliente ? data.attivita.filter((a) => a.cliente_id === cliente.id).sort((a, b) => b.data.localeCompare(a.data)) : [];
   const richiamo = cliente && daRichiamare(cliente, oggi);
+  const offerte = cliente ? data.offerte.filter((o) => o.cliente_id === cliente.id) : [];
+  const [offerta, setOfferta] = useState(null);
 
   const save = async () => {
     if (!c.ragione_sociale?.trim()) return alert('Inserisci la ragione sociale.');
@@ -155,6 +159,8 @@ function ClienteForm({ cliente, onClose }) {
       <div class="form-grid">
         <${Field} label="Ragione sociale *" span="2"><${TextInput} value=${c.ragione_sociale} onInput=${set('ragione_sociale')} /></${Field}>
         <${Field} label="Stato"><${Select} value=${c.stato} onInput=${set('stato')} options=${Object.entries(STATI_CLIENTE)} /></${Field}>
+        <div class="field"><span class="field-label">Tipologia società</span><${Select} value=${c.forma_giuridica} onInput=${set('forma_giuridica')} options=${Object.entries(FORME_GIURIDICHE)} aria-label="Tipologia società" />
+          ${!c.forma_giuridica && formaDaNome(c.ragione_sociale) && html`<small class="muted">Dal nome sembra ${FORME_GIURIDICHE[formaDaNome(c.ragione_sociale)]} · <button type="button" class="link" onClick=${() => set('forma_giuridica')(formaDaNome(c.ragione_sociale))}>usa</button></small>`}</div>
         <${Field} label="Settore"><input class="input" list="settori" value=${c.settore ?? ''} onInput=${(e) => set('settore')(e.target.value)} /><datalist id="settori">${[...new Set(data.clienti.map((x) => x.settore).filter(Boolean))].map((s) => html`<option value=${s} />`)}</datalist></${Field}>
         <${Field} label="Nome referente"><${TextInput} value=${c.referente} onInput=${set('referente')} /></${Field}>
         <${Field} label="Cognome referente"><${TextInput} value=${c.referente_cognome} onInput=${set('referente_cognome')} /></${Field}>
@@ -185,12 +191,18 @@ function ClienteForm({ cliente, onClose }) {
         <${Field} label="Altre note" span="full"><${TextArea} value=${c.note_extra} onInput=${set('note_extra')} /></${Field}>
       </div>
     </section>
+    <${DocumentiCliente} clienteId=${cliente?.id} forma=${c.forma_giuridica} email=${c.email} ragioneSociale=${c.ragione_sociale} />
     ${cliente && html`<section class="form-section">
       <h3>Pratiche (${pratiche.length})</h3>
       ${pratiche.length ? html`<div class="list">${pratiche.map((p) => html`<a class="list-row" href=${`#/pratiche/${p.id}`}>
         <${Icon} name="file" class="muted" /><span><strong>${p.tipologia_bene || 'Pratica'}</strong> <small class="muted">${[p.numero && `n. ${p.numero}`, p.banca, p.anno].filter(Boolean).join(' · ')}</small></span>
         <${Badge} kind=${praticaKind(p.stato)}>${STATI_PRATICA[p.stato]}</${Badge}><span class="tab">${eur(calcPratica(p, d.extraBy.get(p.id) || []).totaleAgente)}</span></a>`)}</div>`
       : html`<p class="muted">Nessuna pratica per questo cliente.</p>`}
+    </section>
+    <section class="form-section">
+      <div class="section-head"><h3>Offerte fornitori (${offerte.length})</h3><button class="btn sm" onClick=${() => setOfferta({ cliente_id: cliente.id })}><${Icon} name="plus" />Nuova offerta</button></div>
+      ${offerte.length ? html`<${TabellaOfferte} offerte=${offerte} onOpen=${setOfferta} senza="cliente" />` : html`<p class="muted">Nessuna offerta collegata a questo cliente.</p>`}
+      ${offerta && html`<${OffertaForm} offerta=${offerta} onClose=${() => setOfferta(null)} />`}
     </section>
     <section class="form-section">
       <h3>Attività</h3>

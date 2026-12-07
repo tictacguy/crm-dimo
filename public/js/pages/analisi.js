@@ -1,7 +1,7 @@
 import { html, useState, useMemo, useRef, useEffect } from '/vendor/preact.js';
 import { Icon, PageHead, StatCard, Segmented, Empty, eur, niceMax, tickFmt, colPath } from '../ui.js';
 import { useData, derived } from '../store.js';
-import { analisiProvvigioni, competenza, FONTI } from '../calc.js';
+import { analisiProvvigioni, analisiBeni, chiaveFornitore, competenza, FONTI } from '../calc.js';
 
 // Palette categoriale (ordine fisso): blu, arancio, acqua, giallo.
 const QUOTE = [
@@ -23,6 +23,7 @@ export function Analisi() {
   const quote = QUOTE.map((q) => ({ ...q, v: q.key === 'tu' ? a.tu : a.tot[q.key] })).filter((q) => q.key !== 'segnalatore' || q.v > 0);
   const fonti = FONTI.filter(([k]) => SEMPRE.includes(k) || a.tot[k] > 0).map(([k, label]) => ({ k, label, v: a.tot[k] })).sort((x, y) => y.v - x.v);
   const periodo = anno ? `nel ${anno}` : 'in totale';
+  const beni = useMemo(() => analisiBeni(data.pratiche, { anno: anno || undefined, base }), [data.pratiche, anno, base]);
 
   return html`<div class="page">
     <${PageHead} icon="pie" crumb="Analisi" title="Analisi provvigioni" sub="Da dove arrivano le tue provvigioni e quanto resta a Mercurio e Uninet"
@@ -56,10 +57,53 @@ export function Analisi() {
       </div>
     </div>
 
+    <${Beni} beni=${beni} anno=${anno} base=${base} periodo=${periodo} />
+
     ${anno ? html`<div class="card">
       <div class="card-head"><h2>Mese per mese</h2><small class="muted">Quanto è andato a te, a Mercurio e a Uninet</small></div>
       <${StackedColumns} mesi=${a.mesi.map((m) => ({ ...m, tu: FONTI.reduce((s, [k]) => s + m[k], 0) }))} series=${quote} fonti=${fonti} />
     </div>` : null}`}
+  </div>`;
+}
+
+/** Variazione sull'anno precedente: verde se cresce, rossa se cala, "nuovo" se l'anno prima non c'era. */
+function Delta({ g, anno }) {
+  if (!anno) return null;
+  if (!g.prec) return html`<span class="delta new" title=${`Nessuna pratica nel ${anno - 1}`}>nuovo</span>`;
+  const d = (g.valore - g.prec) / g.prec;
+  const t = `${d >= 0 ? '▲' : '▼'} ${Math.abs(Math.round(d * 100))}%`;
+  return html`<span class=${`delta ${d >= 0 ? 'up' : 'down'}`} title=${`${anno - 1}: ${eur(g.prec, false)}`}>${t}</span>`;
+}
+
+/** Barre orizzontali per settore o fornitore: valore dei beni, numero di pratiche e confronto con l'anno prima. */
+function BarreBeni({ righe, anno, max = 10, link }) {
+  const [tutte, setTutte] = useState(false);
+  const top = righe[0]?.valore || 0;
+  const visibili = tutte ? righe : righe.slice(0, max);
+  return html`<div class="bars fonti beni" role="list">
+    ${visibili.map((g) => html`<div class="hbar" role="listitem" aria-label=${`${g.nome}: ${eur(g.valore)}, ${g.n} pratiche`}>
+      <span class="hbar-label" title=${g.nome}>${link && g.nome !== 'Non indicato' ? html`<a href=${link(g)}>${g.nome}</a>` : g.nome}</span>
+      <span class="hbar-track"><span style=${`width:${top > 0 ? (g.valore / top) * 100 : 0}%`}></span></span>
+      <span class="tab hbar-val">${eur(g.valore, false)}<${Delta} g=${g} anno=${anno} /><small class="muted block">${g.n} ${g.n === 1 ? 'pratica' : 'pratiche'}</small></span>
+    </div>`)}
+    ${righe.length > max && html`<button class="btn ghost sm" onClick=${() => setTutte(!tutte)}>${tutte ? 'Mostra meno' : `Mostra tutti (${righe.length})`}</button>`}
+  </div>`;
+}
+
+function Beni({ beni, anno, base, periodo }) {
+  const data = useData();
+  const schede = useMemo(() => new Map(data.fornitori.map((f) => [chiaveFornitore(f.ragione_sociale), f.id])), [data.fornitori]);
+  const linkFornitore = (g) => (schede.has(chiaveFornitore(g.nome)) ? `#/fornitori/${schede.get(chiaveFornitore(g.nome))}` : `#/fornitori/nuovo?nome=${encodeURIComponent(g.nome)}`);
+  const cosa = base === 'firmato' ? 'firmati' : 'firmati e in lavorazione';
+  if (!beni.pratiche) return null;
+  return html`<div class="card">
+    <div class="card-head"><h2>Beni ${cosa} ${periodo}</h2><small class="muted">${anno ? `Variazione rispetto al ${anno - 1}` : 'Escluse perse e bocciate'}</small></div>
+    <div class="beni-tot"><span class="riepilogo-tot tab">${eur(beni.valore, false)}</span><span class="muted">${beni.pratiche} pratiche · valore medio ${eur(beni.valore / beni.pratiche, false)}</span></div>
+    <div class="grid-2 even">
+      <div><h3 class="sub-h">Per settore</h3><${BarreBeni} righe=${beni.categorie} anno=${anno} /></div>
+      <div><h3 class="sub-h">Per fornitore</h3><${BarreBeni} righe=${beni.fornitori} anno=${anno} max=${8} link=${linkFornitore} /></div>
+    </div>
+    <p class="muted small">Il settore si ricava dalla tipologia di bene della pratica; se non è giusto puoi sceglierlo nella pratica (campo "Settore del bene").</p>
   </div>`;
 }
 

@@ -7,6 +7,7 @@ import path from 'node:path';
 export const TABLES = {
   clienti: {
     ragione_sociale: 'text!',
+    forma_giuridica: 'enum:semplice,individuale,snc,sas,spa,sapa,srl,cooperativa',
     settore: 'text',
     provincia: 'text',
     referente: 'text',
@@ -35,6 +36,7 @@ export const TABLES = {
     cliente_id: 'int',
     banca: 'text',
     tipologia_bene: 'text',
+    categoria_bene: 'text', // settore scelto a mano; se vuoto si ricava dalla tipologia
     fornitore: 'text',
     valore_bene: 'num',
     anticipo: 'text',
@@ -69,6 +71,25 @@ export const TABLES = {
     referente_nome: 'text',
     referente_telefono: 'text',
     note: 'text',
+    scadenza_vista: 'text', // ultima tappa del contratto (metà, 75%, in scadenza, scaduto) già gestita
+  },
+  fornitori: {
+    ragione_sociale: 'text!',
+    categoria: 'text',
+    referente: 'text',
+    telefono: 'text',
+    email: 'text',
+    provincia: 'text',
+    note: 'text',
+  },
+  offerte: {
+    fornitore_id: 'int!',
+    cliente_id: 'int',
+    data: 'date!',
+    bene: 'text',
+    importo: 'num',
+    stato: 'enum:ricevuta,inviata,accettata,scartata!',
+    note: 'text',
   },
   pratica_extra: {
     pratica_id: 'int!',
@@ -100,6 +121,8 @@ export const TABLES = {
     mcc: 'text',
     delibera: 'text',
     note: 'text',
+    documenti_capitali: 'text', // documenti che chiede questa banca, uno per riga
+    documenti_persone: 'text',
   },
   tassi: {
     categoria: 'text!',
@@ -117,6 +140,7 @@ const FK = {
   pratica_extra: { pratica_id: 'pratiche(id) ON DELETE CASCADE' },
   incassi: { cliente_id: 'clienti(id) ON DELETE SET NULL', pratica_id: 'pratiche(id) ON DELETE SET NULL' },
   attivita: { cliente_id: 'clienti(id) ON DELETE SET NULL', pratica_id: 'pratiche(id) ON DELETE SET NULL' },
+  offerte: { fornitore_id: 'fornitori(id) ON DELETE CASCADE', cliente_id: 'clienti(id) ON DELETE SET NULL' },
 };
 
 export const DEFAULT_SETTINGS = {
@@ -157,6 +181,7 @@ export function openDb(file) {
     CREATE INDEX IF NOT EXISTS ix_pratiche_cliente ON pratiche(cliente_id);
     CREATE INDEX IF NOT EXISTS ix_extra_pratica ON pratica_extra(pratica_id);
     CREATE INDEX IF NOT EXISTS ix_attivita_data ON attivita(data);
+    CREATE INDEX IF NOT EXISTS ix_offerte_fornitore ON offerte(fornitore_id);
   `);
   return db;
 }
@@ -265,32 +290,37 @@ export function loadAll(db) {
     attivita: all('attivita', 'data, ora'),
     banche: all('banche'),
     tassi: all('tassi'),
+    fornitori: all('fornitori', 'ragione_sociale COLLATE NOCASE'),
+    offerte: all('offerte', 'data DESC, id DESC'),
     obiettivi: db.prepare('SELECT * FROM obiettivi ORDER BY anno, mese').all(),
     allegati: db.prepare('SELECT id, cliente_id, nome, mime, dimensione, creato FROM allegati ORDER BY creato DESC').all(),
     settings: getSettings(db),
   };
 }
 
-/**
- * Sostituisce tutti i dati con quelli importati (in un'unica transazione).
- * Allegati e timeline non esistono nell'Excel: vengono conservati e ricollegati al cliente con lo stesso nome.
- */
-/** Tabelle con i dati del CRM, in ordine di eliminazione (prima i dipendenti). Le impostazioni restano. */
+/** Tabelle che arrivano dall'Excel, in ordine di eliminazione (prima i dipendenti). */
 const DATA_TABLES = ['pratica_extra', 'incassi', 'attivita', 'eventi', 'allegati', 'pratiche', 'clienti', 'banche', 'tassi', 'obiettivi'];
+/** Tabelle che esistono solo nel CRM: l'import le conserva, "elimina tutti i dati" no. */
+const SOLO_CRM = ['offerte', 'fornitori'];
 
 /** Svuota tutti i dati del CRM (non le impostazioni). */
 export function clearAll(db) {
   transaction(db, () => {
-    for (const t of DATA_TABLES) db.exec(`DELETE FROM ${t}`);
+    for (const t of [...SOLO_CRM, ...DATA_TABLES]) db.exec(`DELETE FROM ${t}`);
     db.exec('DELETE FROM sqlite_sequence');
   });
 }
 
+/**
+ * Sostituisce tutti i dati con quelli importati (in un'unica transazione).
+ * Allegati, timeline, fornitori e offerte non esistono nell'Excel: vengono conservati e ricollegati al cliente con lo stesso nome.
+ */
 export function replaceAll(db, data) {
   transaction(db, () => {
     const keep = (t) => db.prepare(`SELECT x.*, c.ragione_sociale AS _nome FROM ${t} x JOIN clienti c ON c.id = x.cliente_id`).all();
     const allegati = keep('allegati');
     const eventi = keep('eventi');
+    const offerte = keep('offerte');
     for (const t of DATA_TABLES) db.exec(`DELETE FROM ${t}`);
     db.exec('DELETE FROM sqlite_sequence');
     const clienteIds = new Map();
@@ -309,6 +339,8 @@ export function replaceAll(db, data) {
     for (const a of allegati) insA.run(relink(a._nome), a.nome, a.mime, a.dimensione, a.file, a.creato);
     const insE = db.prepare('INSERT INTO eventi (cliente_id, ts, tipo, testo) VALUES (?, ?, ?, ?)');
     for (const e of eventi) insE.run(relink(e._nome), e.ts, e.tipo, e.testo);
+    const updO = db.prepare('UPDATE offerte SET cliente_id = ? WHERE id = ?');
+    for (const o of offerte) updO.run(relink(o._nome), o.id);
     const praticaIds = new Map();
     for (const p of data.pratiche) {
       const id = insert(db, 'pratiche', clean('pratiche', { ...p, cliente_id: clienteIds.get(p._cliente) ?? null }));

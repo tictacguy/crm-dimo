@@ -1,7 +1,7 @@
 import { html, useState, useMemo } from '/vendor/preact.js';
-import { Icon, PageHead, Badge, Drawer, Field, TextInput, TextArea, NumInput, PctInput, DateInput, Select, YesNo, Segmented, Combo, Empty, StatoPicker, eur, pct, fdate, norm, praticaKind } from '../ui.js';
+import { Icon, PageHead, Badge, Drawer, Field, TextInput, TextArea, NumInput, PctInput, DateInput, Select, YesNo, Segmented, Combo, Empty, StatoPicker, eur, pct, fdate, norm, today, praticaKind } from '../ui.js';
 import { useData, derived, savePratica, saveRecord, deleteRecord, go, back } from '../store.js';
-import { calcPratica, STATI_PRATICA, MESI, isFirmata, isKO, competenza, livelloPerBanca, n } from '../calc.js';
+import { calcPratica, STATI_PRATICA, MESI, isFirmata, isKO, competenza, livelloPerBanca, n, categoriaBene, CATEGORIE_BENE, contratto, MESI_PREAVVISO } from '../calc.js';
 
 const EXTRA_TIPI = ['Mandato', 'Sabatini', 'Iperammortamento', 'Mediazione', 'Altro'];
 const SORTS = {
@@ -85,11 +85,11 @@ export function Pratiche({ parts, query }) {
         </tr>`)}</tbody>
       </table></div>` : html`<${Empty} title="Nessuna pratica" icon="file">Modifica i filtri o crea una nuova pratica.</${Empty}>`}
     </div>
-    ${editing && html`<${PraticaForm} key=${parts[1]} pratica=${editing.nuova ? null : editing} clienteId=${Number(query.get('cliente')) || null} onClose=${() => back('/pratiche')} />`}
+    ${editing && html`<${PraticaForm} key=${parts[1]} pratica=${editing.nuova ? null : editing} clienteId=${Number(query.get('cliente')) || null} offerta=${data.offerte.find((o) => o.id === Number(query.get('offerta'))) ?? null} onClose=${() => back('/pratiche')} />`}
   </div>`;
 }
 
-export function PraticaForm({ pratica, clienteId, onClose }) {
+export function PraticaForm({ pratica, clienteId, offerta, onClose }) {
   const data = useData();
   const d = derived();
   const s = data.settings;
@@ -97,6 +97,8 @@ export function PraticaForm({ pratica, clienteId, onClose }) {
   const [p, setP] = useState(() => pratica ? { ...pratica } : {
     tipo: 'leasing', stato: 'in_attesa', anno: now.getFullYear(), mese: now.getMonth() + 1, cliente_id: clienteId,
     livello_provvigione: 'uninet', quota_mercurio: s.quota_mercurio, quota_agente: s.quota_agente, riscatto_perc: 0.01, data_incarico: now.toISOString().slice(0, 10),
+    // Pratica creata da un'offerta del fornitore: bene, importo e fornitore arrivano dall'offerta.
+    ...(offerta ? { tipologia_bene: offerta.bene, valore_bene: offerta.importo, fornitore: d.fornitoriById.get(offerta.fornitore_id)?.ragione_sociale } : {}),
   });
   const [ex, setEx] = useState(() => (pratica ? (d.extraBy.get(pratica.id) || []).map(({ tipo, importo, livello }) => ({ tipo, importo, livello })) : []));
   const [saving, setSaving] = useState(false);
@@ -122,6 +124,7 @@ export function PraticaForm({ pratica, clienteId, onClose }) {
     setSaving(true);
     try {
       await savePratica(p, ex.filter((e) => e.importo));
+      if (offerta && offerta.stato !== 'accettata') await saveRecord('offerte', { id: offerta.id, stato: 'accettata' }, null);
       onClose();
     } catch { /* toast già mostrato */ } finally { setSaving(false); }
   };
@@ -135,6 +138,8 @@ export function PraticaForm({ pratica, clienteId, onClose }) {
     set('cliente_id')(c.id);
   };
   const cliente = d.clientiById.get(p.cliente_id);
+  const fornitori = useMemo(() => [...new Set([...data.fornitori.map((f) => f.ragione_sociale), ...data.pratiche.map((x) => (x.fornitore || '').trim().toUpperCase())].filter(Boolean))].sort(), [data.fornitori, data.pratiche]);
+  const ctr = contratto(p, today());
   const steps = [['data_incarico', 'Incarico'], ['data_istruttoria', 'Istruttoria'], ['data_esito', 'Esito'], ['data_firma', 'Firma contratto']];
 
   return html`<${Drawer} wide title=${pratica ? `Pratica ${pratica.numero ? `n. ${pratica.numero}` : ''} · ${cliente?.ragione_sociale ?? ''}` : 'Nuova pratica'} subtitle=${pratica ? `${nlt ? 'Noleggio lungo termine' : 'Leasing / finanziamento'} · ${STATI_PRATICA[p.stato]}` : null} onClose=${onClose}
@@ -148,6 +153,9 @@ export function PraticaForm({ pratica, clienteId, onClose }) {
       const done = p.stato === 'conclusa' || !!p[k];
       return html`<div class=${`step ${done ? 'done' : ''}`}><span class="dot">${done ? html`<${Icon} name="check" size=${12} />` : i + 1}</span><div><strong>${l}</strong><small class="muted">${p[k] ? fdate(p[k]) : done ? 'Completato' : '—'}</small></div></div>`;
     })}</div>
+
+    ${p.stato === 'conclusa' && (ctr ? html`<div class="contratto-box"><${AvanzamentoContratto} c=${ctr} /></div>`
+      : html`<div class="notice"><${Icon} name="clock" /><span>Inserisci <strong>data firma contratto</strong> e <strong>durata</strong> per vedere l'avanzamento del contratto e ricevere i promemoria (metà, 75%, ${MESI_PREAVVISO} mesi prima della scadenza e scadenza).</span></div>`)}
 
     <section class="form-section esito">
       <h3>Esito pratica</h3>
@@ -172,11 +180,12 @@ export function PraticaForm({ pratica, clienteId, onClose }) {
       <div class="form-grid">
         <${Field} label=${nlt ? 'Società NLT' : 'Banca'}><input class="input" list="banche-list" value=${p.banca ?? ''} onInput=${(e) => setBanca(e.target.value)} /><datalist id="banche-list">${data.banche.map((b) => html`<option value=${b.nome} />`)}</datalist></${Field}>
         <${Field} label=${nlt ? 'Vettura' : 'Tipologia di bene'}><${TextInput} value=${p.tipologia_bene} onInput=${set('tipologia_bene')} /></${Field}>
-        <${Field} label="Fornitore"><${TextInput} value=${p.fornitore} onInput=${set('fornitore')} /></${Field}>
+        <${Field} label="Settore del bene" hint="Per l'analisi per settore"><${Select} value=${p.categoria_bene} onInput=${set('categoria_bene')} placeholder=${`Automatico: ${categoriaBene({ ...p, categoria_bene: null })}`} options=${CATEGORIE_BENE.map((c) => [c, c])} /></${Field}>
+        <${Field} label="Fornitore"><input class="input" list="fornitori-list" value=${p.fornitore ?? ''} onInput=${(e) => set('fornitore')(e.target.value)} /><datalist id="fornitori-list">${fornitori.map((f) => html`<option value=${f} />`)}</datalist></${Field}>
         <${Field} label="Valore bene"><${NumInput} value=${p.valore_bene} onInput=${set('valore_bene')} suffix="€" /></${Field}>
+        <${Field} label="Durata contratto" hint=${p.stato === 'conclusa' ? 'Con la data di firma attiva i promemoria di scadenza' : null}><${NumInput} value=${p.durata_mesi} onInput=${set('durata_mesi')} step="1" suffix="mesi" /></${Field}>
         ${!nlt && html`
           <${Field} label="Anticipo" hint="Es. 20%, 1 rata, 12.400 €"><${TextInput} value=${p.anticipo} onInput=${set('anticipo')} /></${Field}>
-          <${Field} label="Durata"><${NumInput} value=${p.durata_mesi} onInput=${set('durata_mesi')} step="1" suffix="mesi" /></${Field}>
           <${Field} label="Canone mensile"><${NumInput} value=${p.canone_mensile} onInput=${set('canone_mensile')} suffix="€" /></${Field}>
           <${Field} label="Riscatto"><${PctInput} value=${p.riscatto_perc} onInput=${set('riscatto_perc')} /></${Field}>
           <${Field} label="Tasso"><div class="pair"><${Select} placeholder="Tipo" value=${p.tasso_tipo} onInput=${set('tasso_tipo')} options=${[['fisso', 'Fisso'], ['variabile', 'Variabile']]} /><${PctInput} value=${p.tasso} onInput=${set('tasso')} /></div></${Field}>
@@ -263,4 +272,18 @@ export function PraticaForm({ pratica, clienteId, onClose }) {
       </div>
     </section>
   </${Drawer}>`;
+}
+
+/** Barra di avanzamento del contratto con le tappe dei promemoria. */
+export function AvanzamentoContratto({ c, compatto }) {
+  const pos = (data) => Math.min(100, Math.max(0, ((Date.parse(data) - Date.parse(c.inizio)) / (Date.parse(c.fine) - Date.parse(c.inizio))) * 100));
+  const inScadenza = c.tappa && ['scadenza', 'scaduto'].includes(c.tappa.key);
+  return html`<div class="contratto">
+    ${!compatto && html`<div class="contratto-dates"><strong>Contratto al ${Math.round(c.perc * 100)}%${inScadenza ? ` · ${c.tappa.titolo.toLowerCase().replace('contratto ', '')}` : ''}</strong><span>${c.prossima ? `Prossimo promemoria: ${c.prossima.titolo.toLowerCase()} il ${fdate(c.prossima.data)}` : ''}</span></div>`}
+    <div class=${`contratto-bar ${inScadenza ? 'late' : ''}`} role="progressbar" aria-valuenow=${Math.round(c.perc * 100)} aria-valuemin="0" aria-valuemax="100" aria-label="Avanzamento del contratto">
+      <span style=${`width:${c.perc * 100}%`}></span>
+      ${c.tappe.filter((t) => t.key !== 'scaduto').map((t) => html`<i style=${`left:calc(${pos(t.data)}% - 1px)`} title=${`${t.titolo}: ${fdate(t.data)}`}></i>`)}
+    </div>
+    <div class="contratto-dates">${compatto ? html`<span>${fdate(c.inizio)}</span><span>scade ${fdate(c.fine)}</span>` : html`<span>Firmato il ${fdate(c.inizio)}</span><span>Scade il ${fdate(c.fine)}</span>`}</div>
+  </div>`;
 }

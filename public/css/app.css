@@ -309,7 +309,7 @@ select.input { padding-right: 6px; cursor: pointer; }
 .list-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: #fbfbfb; }
 .list-row > span:nth-child(2) { flex: 1; min-width: 0; }
 a.list-row:hover { background: var(--soft); }
-.list-row .done { text-decoration: line-through; color: var(--text-3); }
+.list-row .done:not(.badge) { text-decoration: line-through; color: var(--text-3); }
 .list-row input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--ink); flex: none; }
 .list-row a { text-decoration: underline; }
 .inline-add { display: grid; grid-template-columns: 160px 1fr auto; gap: 8px; margin-bottom: 10px; }
@@ -606,3 +606,41 @@ details { margin-top: 8px; font-size: 13px; }
   .extra-row { grid-template-columns: 1fr 1fr; }
 }
 .h3-note { text-transform: none; font-weight: 400; letter-spacing: 0; }
+
+/* Fornitori e offerte */
+.chip-sep { width: 1px; align-self: stretch; margin: 4px 6px; background: var(--line-2); }
+.notice:not(.warn):not(.bad) { background: var(--info-bg); color: #1d4f8a; }
+.section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.section-head h3 { margin: 0; }
+
+/* Analisi: beni per settore e fornitore */
+.beni .hbar { grid-template-columns: minmax(0, 190px) 1fr 150px; }
+.beni .hbar-track { height: 18px; }
+.delta { font-size: 11px; font-weight: 600; margin-left: 6px; }
+.delta.up { color: var(--good); }
+.delta.down { color: var(--bad); }
+.delta.new { color: var(--blue); }
+@media (max-width: 760px) { .beni .hbar { grid-template-columns: minmax(0, 110px) 1fr auto; } }
+
+/* Contratti: avanzamento */
+.contratto { display: flex; flex-direction: column; gap: 6px; }
+.contratto-bar { position: relative; height: 8px; border-radius: 999px; background: #e6e6e6; overflow: visible; }
+.contratto-bar > span { display: block; height: 100%; border-radius: 999px; background: var(--ink); }
+.contratto-bar > i { position: absolute; top: -3px; width: 2px; height: 14px; background: var(--surface); border-left: 1px solid var(--text-3); }
+.contratto-bar.late > span { background: var(--bad); }
+.contratto-dates { display: flex; justify-content: space-between; gap: 8px; white-space: nowrap; font-size: 12px; color: var(--text-2, #666); }
+.contratto-box { padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; margin-bottom: 14px; }
+.beni-tot { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin: -4px 0 14px; }
+.sub-h { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-2); margin: 0 0 10px; font-weight: 600; }
+.beni .hbar-val small { font-size: 11px; }
+.beni .hbar-label a:hover { text-decoration: underline; }
+
+/* Documenti da richiedere */
+.doc-list { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 8px; font-size: 14px; line-height: 1.4; }
+.doc-list li::marker { color: var(--text-3); font-variant-numeric: tabular-nums; }
+.section-head .actions, .card-head .actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.field small .link { text-decoration: underline; color: var(--blue); font-size: inherit; }
+.bank-docs { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; font-size: 13px; }
+.bank-docs summary { cursor: pointer; font-weight: 500; }
+.bank-docs .doc-list { font-size: 13px; gap: 4px; margin: 8px 0 10px; }
+.doc-banca { max-width: 320px; margin-bottom: 12px; }

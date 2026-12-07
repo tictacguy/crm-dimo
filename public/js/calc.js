@@ -231,3 +231,135 @@ export function daRichiamare(c, oggi) {
   const scadenza = plusDays(ref, GIORNI_RICHIAMO);
   return scadenza <= oggi ? scadenza : null;
 }
+
+// ---------- Beni: settore e fornitore ----------
+export const CATEGORIE_BENE = [
+  'Piattaforme aeree', 'Gru', 'Escavatori e movimento terra', 'Camion e rimorchi', 'Furgoni e veicoli commerciali',
+  'Auto', 'Macchinari', 'Immobili', 'Finanziamenti', 'Noleggio (NLT)', 'Altro',
+];
+// La prima regola che corrisponde vince: "camion gru" è una gru, "piattaforma su camion" una piattaforma.
+const REGOLE_BENE = [
+  [/\bgru\b|autogru/, 'Gru'],
+  [/piatt?aform|ragno|cestell|sollevat/, 'Piattaforme aeree'],
+  [/escavat|\bpala\b|terna|finitric|ruspa|dumper|bulldozer|\brullo\b|movimento terra/, 'Escavatori e movimento terra'],
+  [/camion|motrice|rimor|semirim|bilico|autocarr|scarrabil|spurg|trattore|\btir\b/, 'Camion e rimorchi'],
+  [/furgon|veicolo commerciale|commerciale|transit|ducato|daily|\bvan\b/, 'Furgoni e veicoli commerciali'],
+  [/immobil|capannon|ufficio|negozio|terreno|appartament/, 'Immobili'],
+  [/finanziament|liquidit|prestito|mutuo/, 'Finanziamenti'],
+  [/^macchina$|\bauto\b|autovettur|vettura|suv\b|panda|audi|bmw|mercedes|peugeot|fiat|byd|tesla|volkswagen|toyota|renault clio|jeep/, 'Auto'],
+  [/macchin|muletto|carrell|tornio|pressa|taglia|impiant|attrezzatur|utensil|compressor|generator/, 'Macchinari'],
+];
+
+/** Settore del bene: quello scelto a mano, altrimenti ricavato dalla tipologia (le pratiche NLT sono "Noleggio"). */
+export function categoriaBene(p) {
+  if (p.categoria_bene) return p.categoria_bene;
+  if (p.tipo === 'nlt') return 'Noleggio (NLT)';
+  const t = String(p.tipologia_bene ?? '').toLowerCase().trim();
+  return REGOLE_BENE.find(([re]) => re.test(t))?.[1] ?? 'Altro';
+}
+
+/** Chiave per riconoscere lo stesso fornitore scritto in modi diversi ("CTE", "cte ", "Cte"). */
+export const chiaveFornitore = (s) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+const SENZA_FORNITORE = new Set(['', 'nd', 'n d', 'non indicato']);
+
+/**
+ * Valore dei beni per settore e per fornitore, con il confronto sull'anno precedente.
+ * Stesse pratiche di analisiProvvigioni: firmate oppure (base "pipeline") tutte tranne perse/bocciate.
+ */
+export function analisiBeni(pratiche, { anno, base = 'firmato' } = {}) {
+  const gruppi = () => new Map();
+  const cat = gruppi(), forn = gruppi();
+  let valore = 0, count = 0;
+  const add = (m, key, nome, v, prec) => {
+    const g = m.get(key) || { nome, n: 0, valore: 0, prec: 0 };
+    if (prec) g.prec += v;
+    else { g.n++; g.valore += v; }
+    m.set(key, g);
+  };
+  for (const p of pratiche) {
+    if (isKO(p) || (base === 'firmato' && !isFirmata(p))) continue;
+    const a = competenza(p).anno;
+    const prec = anno ? a === anno - 1 : false;
+    if (anno && a !== anno && !prec) continue;
+    const v = n(p.valore_bene);
+    if (!prec) { valore += v; count++; }
+    const c = categoriaBene(p);
+    add(cat, c, c, v, prec);
+    const k = chiaveFornitore(p.fornitore);
+    add(forn, SENZA_FORNITORE.has(k) ? '' : k, SENZA_FORNITORE.has(k) ? 'Non indicato' : String(p.fornitore).trim().toUpperCase(), v, prec);
+  }
+  const lista = (m) => [...m.values()].filter((g) => g.n > 0).sort((x, y) => y.valore - x.valore || y.n - x.n);
+  return { valore, pratiche: count, categorie: lista(cat), fornitori: lista(forn), confronto: !!anno };
+}
+
+// ---------- Contratti: avanzamento e promemoria di scadenza ----------
+const addMonths = (iso, m) => {
+  const [y, mo, d] = iso.split('-').map(Number);
+  const t = new Date(Date.UTC(y, mo - 1 + m, 1));
+  const last = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), Math.min(d, last))).toISOString().slice(0, 10);
+};
+const giorni = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
+export const MESI_PREAVVISO = 6;
+
+/**
+ * Avanzamento del contratto di una pratica conclusa con data di firma e durata.
+ * Tappe: metà contratto, 75%, in scadenza (6 mesi prima della fine), scaduto.
+ * "tappa" è l'ultima raggiunta; "daGestire" è vera se non è ancora stata segnata come gestita (scadenza_vista).
+ */
+export function contratto(p, oggi) {
+  if (p.stato !== 'conclusa' || !p.data_firma || !(p.durata_mesi > 0)) return null;
+  const inizio = p.data_firma;
+  const fine = addMonths(inizio, p.durata_mesi);
+  const tot = giorni(inizio, fine);
+  const al = (f) => new Date(Date.parse(inizio) + Math.round(tot * f) * 86400000).toISOString().slice(0, 10);
+  const tappe = [
+    { key: 'meta', data: al(0.5), titolo: 'Metà contratto', testo: 'ha superato il 50% del contratto' },
+    { key: '75', data: al(0.75), titolo: '75% del contratto', testo: 'ha superato il 75% del contratto' },
+    { key: 'scadenza', data: addMonths(fine, -MESI_PREAVVISO), titolo: 'Contratto in scadenza', testo: `scade il ${fine.slice(8, 10)}/${fine.slice(5, 7)}/${fine.slice(0, 4)}` },
+    { key: 'scaduto', data: fine, titolo: 'Contratto scaduto', testo: `è scaduto il ${fine.slice(8, 10)}/${fine.slice(5, 7)}/${fine.slice(0, 4)}` },
+  ].filter((t) => t.data > inizio).sort((a, b) => a.data.localeCompare(b.data));
+  const raggiunte = tappe.filter((t) => t.data <= oggi);
+  const tappa = raggiunte[raggiunte.length - 1] ?? null;
+  const vista = tappe.findIndex((t) => t.key === p.scadenza_vista);
+  const prossima = tappe.find((t) => t.data > oggi) ?? null;
+  return {
+    inizio, fine, tappe, tappa, prossima,
+    perc: Math.min(1, Math.max(0, giorni(inizio, oggi) / tot)),
+    daGestire: !!tappa && tappe.indexOf(tappa) > vista,
+  };
+}
+
+// ---------- Offerte dei fornitori ----------
+export const STATI_OFFERTA = { ricevuta: 'Ricevuta', inviata: 'Inviata al cliente', accettata: 'Accettata', scartata: 'Scartata' };
+export const OFFERTA_KIND = { ricevuta: 'warn', inviata: 'info', accettata: 'good', scartata: 'bad' };
+export const offertaAperta = (o) => o.stato === 'ricevuta' || o.stato === 'inviata';
+
+// ---------- Tipologia di società ----------
+export const FORME_GIURIDICHE = {
+  semplice: 'Società semplice', individuale: 'Ditta individuale', snc: 'Snc', sas: 'Sas', spa: 'Spa', sapa: 'Sapa', srl: 'Srl', cooperativa: 'Società cooperativa',
+};
+/** Tipologia di società letta dalla ragione sociale ("ROSSI S.R.L." → srl); null se il nome non la indica. */
+export function formaDaNome(nome) {
+  const t = ` ${String(nome ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ')} `
+    .replace(/\b([a-z]) (?=[a-z]\b)/g, '$1'); // "s r l" → "srl"
+  if (/coop|cooperativ/.test(t)) return 'cooperativa';
+  if (/ sapa /.test(t)) return 'sapa';
+  if (/ srls? /.test(t)) return 'srl';
+  if (/ spa /.test(t)) return 'spa';
+  if (/ sas /.test(t)) return 'sas';
+  if (/ snc /.test(t)) return 'snc';
+  if (/ ss |societa semplice|soc semplice/.test(t)) return 'semplice';
+  if (/ditta individuale/.test(t)) return 'individuale';
+  return null;
+}
+
+// Società di capitali e di persone: decide quali documenti chiedere (la ditta individuale segue le società di persone).
+export const GRUPPI_SOCIETA = {
+  capitali: { titolo: 'Società di capitali', forme: ['srl', 'spa', 'sapa', 'cooperativa'] },
+  persone: { titolo: 'Società di persone e ditte individuali', forme: ['snc', 'sas', 'semplice', 'individuale'] },
+};
+export const gruppoSocieta = (forma) => Object.entries(GRUPPI_SOCIETA).find(([, g]) => g.forme.includes(forma))?.[0] ?? null;
+export const righeDocumenti = (testo) => String(testo ?? '').split('\n').map((x) => x.trim()).filter(Boolean);
+/** Testo pronto da incollare in un'email o in WhatsApp. */
+export const testoDocumenti = (gruppo, testo) => `Documenti da preparare (${GRUPPI_SOCIETA[gruppo].titolo.toLowerCase()}):\n${righeDocumenti(testo).map((r) => `- ${r}`).join('\n')}`;

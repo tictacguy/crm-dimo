@@ -7,6 +7,7 @@ import { Analisi } from './pages/analisi.js';
 import { Dashboard } from './pages/dashboard.js';
 import { Pratiche } from './pages/pratiche.js';
 import { Clienti } from './pages/clienti.js';
+import { Fornitori } from './pages/fornitori.js';
 import { Calendario } from './pages/calendario.js';
 import { Obiettivi } from './pages/obiettivi.js';
 import { Banche } from './pages/banche.js';
@@ -15,10 +16,10 @@ import { Polizze } from './pages/polizze.js';
 import { Impostazioni } from './pages/impostazioni.js';
 
 const NAV = [
-  [{ id: '', label: 'Dashboard', icon: 'grid' }, { id: 'pratiche', label: 'Pratiche', icon: 'file' }, { id: 'clienti', label: 'Clienti & Lead', icon: 'users' }, { id: 'calendario', label: 'Calendario', icon: 'calendar' }, { id: 'obiettivi', label: 'Obiettivi', icon: 'target' }, { id: 'analisi', label: 'Analisi provvigioni', icon: 'pie' }],
+  [{ id: '', label: 'Dashboard', icon: 'grid' }, { id: 'pratiche', label: 'Pratiche', icon: 'file' }, { id: 'clienti', label: 'Clienti & Lead', icon: 'users' }, { id: 'fornitori', label: 'Fornitori', icon: 'truck' }, { id: 'calendario', label: 'Calendario', icon: 'calendar' }, { id: 'obiettivi', label: 'Obiettivi', icon: 'target' }, { id: 'analisi', label: 'Analisi provvigioni', icon: 'pie' }],
   [{ id: 'banche', label: 'Banche', icon: 'bank' }, { id: 'preventivatore', label: 'Preventivatore rate', icon: 'calc' }, { id: 'polizze', label: 'Preventivatore polizze', icon: 'shield' }, { id: 'impostazioni', label: 'Impostazioni', icon: 'settings' }],
 ];
-const PAGES = { '': Dashboard, pratiche: Pratiche, clienti: Clienti, calendario: Calendario, obiettivi: Obiettivi, analisi: Analisi, banche: Banche, preventivatore: Preventivatore, polizze: Polizze, impostazioni: Impostazioni };
+const PAGES = { '': Dashboard, pratiche: Pratiche, clienti: Clienti, fornitori: Fornitori, calendario: Calendario, obiettivi: Obiettivi, analisi: Analisi, banche: Banche, preventivatore: Preventivatore, polizze: Polizze, impostazioni: Impostazioni };
 
 function SearchPalette({ onClose }) {
   const data = useData();
@@ -36,7 +37,11 @@ function SearchPalette({ onClose }) {
       .filter((p) => norm(`${clientiById.get(p.cliente_id)?.ragione_sociale} ${p.banca} ${p.tipologia_bene} ${p.fornitore} ${p.numero}`).includes(nq))
       .slice(0, 8)
       .map((p) => ({ key: `p${p.id}`, icon: 'file', label: `${clientiById.get(p.cliente_id)?.ragione_sociale ?? '—'} · ${p.tipologia_bene ?? ''}`, sub: `N. ${p.numero ?? '—'} · ${p.anno ?? ''} · ${STATI_PRATICA[p.stato]}`, href: `#/pratiche/${p.id}` }));
-    return [...cl, ...pr];
+    const fo = data.fornitori
+      .filter((f) => norm(`${f.ragione_sociale} ${f.referente} ${f.telefono} ${f.categoria}`).includes(nq))
+      .slice(0, 5)
+      .map((f) => ({ key: `f${f.id}`, icon: 'truck', label: f.ragione_sociale, sub: [f.categoria, f.referente].filter(Boolean).join(' · '), href: `#/fornitori/${f.id}` }));
+    return [...cl, ...fo, ...pr];
   }, [q, data]);
   const open = (r) => { location.hash = r.href.slice(1); onClose(); };
   const onKey = (e) => {
@@ -47,7 +52,7 @@ function SearchPalette({ onClose }) {
   };
   return html`<div class="overlay center top" onMouseDown=${(e) => e.target === e.currentTarget && onClose()}>
     <div class="palette" role="dialog" aria-modal="true" aria-label="Cerca">
-      <div class="palette-input"><${Icon} name="search" /><input autofocus placeholder="Cerca clienti, pratiche, telefoni…" value=${q} onInput=${(e) => { setQ(e.target.value); setActive(0); }} onKeyDown=${onKey} /><kbd>esc</kbd></div>
+      <div class="palette-input"><${Icon} name="search" /><input autofocus placeholder="Cerca clienti, fornitori, pratiche, telefoni…" value=${q} onInput=${(e) => { setQ(e.target.value); setActive(0); }} onKeyDown=${onKey} /><kbd>esc</kbd></div>
       ${q && html`<ul class="palette-list">
         ${results.map((r, i) => html`<li class=${i === active ? 'active' : ''} onMouseEnter=${() => setActive(i)} onClick=${() => open(r)}><${Icon} name=${r.icon} /><span>${r.label}</span><small class="muted">${r.sub}</small></li>`)}
         ${!results.length && html`<li class="muted">Nessun risultato</li>`}
