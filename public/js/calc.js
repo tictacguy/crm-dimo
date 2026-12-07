@@ -116,12 +116,29 @@ export function rataCostante({ prezzo, tan, durata, riscattoPerc }) {
 }
 
 /** Aggregati mensili per un anno: firmato, pipeline (non perse), incassato, obiettivo. */
+/**
+ * Riepilogo di tutti gli anni ("Tutto"): stessa forma di riepilogoAnno, ma con una riga per anno al posto dei mesi.
+ * L'obiettivo di ogni anno è il suo obiettivo annuale.
+ */
+export function riepilogoTutto(pratiche, extraByPratica, incassi, obiettivi, obiettivoMensileDefault = 0) {
+  const anni = new Set([...pratiche.map((p) => competenza(p).anno), ...incassi.map((i) => Number(i.data?.slice(0, 4))), ...obiettivi.map((o) => o.anno)].filter(Boolean));
+  const righe = [...anni].sort((a, b) => a - b).map((anno) => {
+    const r = riepilogoAnno(anno, pratiche, extraByPratica, incassi, obiettivi, obiettivoMensileDefault);
+    const sum = (k) => r.mesi.reduce((s, m) => s + m[k], r.senzaMese[k] ?? 0);
+    return { anno, nome: String(anno), breve: String(anno), firmato: r.firmato, lavorazione: sum('lavorazione'), aperto: r.aperto, incassato: r.incassato, obiettivo: r.obiettivoAnnuale, pratiche: sum('pratiche') };
+  });
+  const sum = (k) => righe.reduce((s, m) => s + m[k], 0);
+  return { mesi: righe, perAnno: true, obiettivoAnnuale: sum('obiettivo'), firmato: sum('firmato'), aperto: sum('aperto'), incassato: sum('incassato'), trimestri: [] };
+}
+
 export function riepilogoAnno(anno, pratiche, extraByPratica, incassi, obiettivi, obiettivoMensileDefault = 0) {
   const mesi = MESI.map((nome, i) => ({ mese: i + 1, nome, firmato: 0, lavorazione: 0, aperto: 0, incassato: 0, obiettivo: 0, pratiche: 0 }));
+  // Pratiche dell'anno senza mese di competenza: contano nei totali annuali, non in un mese.
+  const senzaMese = { nome: 'Senza mese', firmato: 0, lavorazione: 0, aperto: 0, pratiche: 0 };
   for (const p of pratiche) {
     const c = competenza(p);
-    if (c.anno !== anno || !c.mese) continue;
-    const m = mesi[c.mese - 1];
+    if (c.anno !== anno) continue;
+    const m = c.mese ? mesi[c.mese - 1] : senzaMese;
     m.pratiche++;
     if (isKO(p)) continue;
     const tot = calcPratica(p, extraByPratica.get(p.id) || []).totaleAgente;
@@ -138,9 +155,10 @@ export function riepilogoAnno(anno, pratiche, extraByPratica, incassi, obiettivi
   const sum = (k) => mesi.reduce((s, m) => s + m[k], 0);
   return {
     mesi,
+    senzaMese,
     obiettivoAnnuale: ob.get(0) ?? sum('obiettivo'),
-    firmato: sum('firmato'),
-    aperto: sum('aperto'),
+    firmato: sum('firmato') + senzaMese.firmato,
+    aperto: sum('aperto') + senzaMese.aperto,
     incassato: sum('incassato'),
     trimestri: [0, 1, 2, 3].map((q) => {
       const s = mesi.slice(q * 3, q * 3 + 3);

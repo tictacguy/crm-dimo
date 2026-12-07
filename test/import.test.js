@@ -11,10 +11,12 @@ import { calcPratica, riepilogoAnno } from '../public/js/calc.js';
 import { openDb, replaceAll, loadAll } from '../server/db.js';
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
-const xlsx = fs.readdirSync(path.join(dir, '..')).find((f) => f.endsWith('.xlsx'));
+// Il file reale sta in sources/ (esclusa da git): senza file il test viene saltato.
+const sources = path.join(dir, '..', 'sources');
+const xlsx = fs.existsSync(sources) ? fs.readdirSync(sources).find((f) => /^situazione pratiche.*\.xlsx$/i.test(f)) : null;
 
-test('import Excel: pratiche, totali e dati collegati', { skip: !xlsx && 'nessun .xlsx nella cartella del progetto' }, () => {
-  const { data, summary } = parseWorkbook(fs.readFileSync(path.join(dir, '..', xlsx)), { annoCorrente: 2026 });
+test('import Excel: pratiche, totali e dati collegati', { skip: !xlsx && 'nessun file "situazione pratiche" in sources/' }, () => {
+  const { data, summary } = parseWorkbook(fs.readFileSync(path.join(sources, xlsx)), { annoCorrente: 2026 });
 
   const p26 = data.pratiche.filter((p) => p.anno === 2026);
   const p25 = data.pratiche.filter((p) => p.anno === 2025);

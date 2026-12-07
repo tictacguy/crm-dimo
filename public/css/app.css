@@ -152,6 +152,8 @@ kbd { margin-left: auto; font: 11px/1 inherit; border: 1px solid var(--line-2); 
 .chip span { color: var(--text-3); font-variant-numeric: tabular-nums; }
 .chip.on { background: var(--ink); color: #fff; border-color: var(--ink); }
 .chip.on span { color: #bbb; }
+.chip.warn:not(.on) span { color: var(--bad); font-weight: 600; }
+.todo-filters { margin: -4px 0 12px; }
 .pill { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; background: var(--soft); border-radius: 6px; padding: 2px 7px; }
 .pill.late, .late { color: var(--bad); }
 .pill.late { background: var(--bad-bg); }
@@ -288,6 +290,9 @@ select.input { padding-right: 6px; cursor: pointer; }
 .step { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: #fbfbfb; }
 .step .dot { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--soft); border: 1px solid var(--line-2); font-size: 11px; color: var(--text-2); flex: none; }
 .step.done .dot { background: var(--ink); color: #fff; border-color: var(--ink); }
+.stepper.complete .step { background: var(--ink); border-color: var(--ink); color: #fff; }
+.stepper.complete .step .dot { background: #fff; color: var(--ink); border-color: #fff; }
+.stepper.complete .step small { color: #c8c8c8; }
 .step strong { display: block; font-size: 12px; font-weight: 500; }
 .step small { font-size: 11px; }
 
@@ -336,6 +341,7 @@ a.list-row:hover { background: var(--soft); }
 .toasts { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 8px; z-index: 100; }
 .toast { display: flex; align-items: center; gap: 8px; background: var(--ink); color: #fff; padding: 10px 14px; border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2); font-size: 13px; animation: fade 0.15s; }
 .toast.err { background: var(--bad); }
+.toast.warn { background: #8a5a00; }
 
 /* ---------- Calendario ---------- */
 .cal-layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
@@ -369,6 +375,11 @@ a.list-row:hover { background: var(--soft); }
 .bank dt { color: var(--text-2); }
 .bank dd { margin: 0; white-space: pre-wrap; }
 .calc-body { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+/* Preventivatore rate: i due calcolatori affiancati, sotto tassi e parametri uno sopra l'altro. */
+.calc-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.page-stack { display: flex; flex-direction: column; gap: 16px; }
+@media (max-width: 1500px) { .calc-pair .calc-body { grid-template-columns: 1fr; } }
+@media (max-width: 760px) { .calc-pair { grid-template-columns: 1fr; } }
 .results { border: 1px solid var(--line); border-radius: 12px; padding: 6px 12px; background: #fbfbfb; align-self: start; }
 .res-row { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
 .res-row:last-child { border-bottom: 0; }
@@ -448,6 +459,36 @@ details { margin-top: 8px; font-size: 13px; }
 .seg-legend div:last-child { border-bottom: 0; }
 .seg-legend small { text-align: right; }
 
+/* ---------- Eliminazione dati ---------- */
+.danger-card { border-color: #f2c0c0; }
+.danger-card h2 { color: var(--bad); }
+.btn.danger-solid { background: var(--bad); border-color: var(--bad); color: #fff; }
+.btn.danger-solid:hover { background: #a71f1f; }
+.danger-list { margin: 8px 0 12px; padding-left: 20px; line-height: 1.7; }
+
+/* ---------- Visualizzatore allegati ---------- */
+.viewer-overlay { z-index: 60; }
+.viewer { width: min(1100px, 100%); height: calc(100vh - 40px); display: flex; flex-direction: column; background: var(--surface); border-radius: 14px; overflow: hidden; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.25); }
+.viewer .drawer-head { align-items: center; }
+.viewer .drawer-head > div:first-child { min-width: 0; }
+.viewer-body { flex: 1; background: #525659; display: grid; place-items: center; overflow: auto; }
+.viewer-body iframe { width: 100%; height: 100%; border: 0; background: #fff; }
+.viewer-body img { max-width: 100%; max-height: 100%; object-fit: contain; }
+
+/* ---------- Torta clienti ---------- */
+.torta-body { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 20px; align-items: center; }
+.torta-svg { position: relative; }
+.torta-svg svg { display: block; }
+.torta-svg path { cursor: pointer; transition: opacity 0.12s; }
+.torta-svg path.dim { opacity: 0.45; }
+.torta-svg path:focus { outline: none; }
+.torta-pct { font-size: 12px; font-weight: 600; pointer-events: none; font-variant-numeric: tabular-nums; }
+.torta-tip { top: auto; bottom: -8px; left: 0; width: 210px; }
+.torta-legend div { cursor: default; }
+.torta-legend div.on { background: var(--soft); }
+.torta-legend a:hover { text-decoration: underline; }
+@media (max-width: 1800px) { .torta-body { grid-template-columns: 1fr; justify-items: center; } .torta-legend { width: 100%; } }
+
 /* ---------- Assistente ---------- */
 .app { position: relative; }
 .assistant-btn { position: absolute; top: 10px; right: 24px; z-index: 5; height: 32px; }
@@ -483,6 +524,59 @@ details { margin-top: 8px; font-size: 13px; }
 .composer textarea { resize: none; }
 .composer-actions { display: flex; justify-content: flex-end; gap: 8px; }
 
+/* ---------- Preventivatore polizze ---------- */
+.polizze-tabs { margin-bottom: 2px; }
+.tipo-code { font: 600 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 3px 5px; border-radius: 5px; background: var(--soft); color: var(--text-2); }
+.chip.on .tipo-code { background: rgba(255, 255, 255, 0.16); color: #fff; }
+.chip.off { opacity: 0.6; border-style: dashed; }
+.polizza-wrap { display: flex; flex-direction: column; gap: 16px; }
+.polizza-grid { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 16px; align-items: start; }
+.polizza-form { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.polizza-toolbar { display: flex; align-items: center; gap: 12px; }
+.polizza-toolbar .grow { flex: 1; }
+.polizza-sezione h3 { margin-bottom: 14px; }
+.polizza-side { position: sticky; top: 0; }
+.riepilogo-tot { font-size: 30px; font-weight: 600; letter-spacing: -0.02em; margin: 2px 0 6px; transition: opacity 0.15s; }
+.riepilogo.busy .riepilogo-tot { opacity: 0.45; }
+.riepilogo .notice { margin: 8px 0; }
+.riepilogo-interno { margin-top: 14px; padding-top: 10px; border-top: 1px dashed var(--line-2); }
+.riepilogo-interno > small { display: inline-flex; align-items: center; gap: 5px; }
+.riepilogo .res-row:last-child { border-bottom: 0; }
+.riepilogo .res-row.strong { font-size: 14px; font-weight: 600; }
+.notice.bad { background: var(--bad-bg); color: var(--bad); }
+.req { color: var(--bad); }
+.input.fixed { display: flex; align-items: center; background: var(--soft); color: var(--text-2); }
+.polizza-docs .card-head { gap: 12px; flex-wrap: wrap; }
+.doc-pages { background: #525659; border-radius: 10px; padding: 24px; display: flex; flex-direction: column; align-items: center; gap: 20px; overflow-x: auto; margin-top: 12px; }
+.doc-page { background: #fff; padding: 28px; box-shadow: 0 2px 12px rgba(0, 0, 0, 0.35); }
+.doc-sheet { position: relative; }
+.doc-sheet table { border-collapse: collapse; table-layout: fixed; font: 10pt Arial, Helvetica, sans-serif; color: #000; }
+.doc-sheet td { padding: 0 3px; overflow: hidden; line-height: 1.15; }
+.doc-sheet img { position: absolute; }
+.file-list { display: flex; flex-direction: column; margin: 10px 0 12px; border: 1px solid var(--line); border-radius: 10px; }
+.file-row { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-bottom: 1px solid var(--line); }
+.file-row:last-child { border-bottom: 0; }
+.file-row .grow { flex: 1; display: flex; flex-direction: column; }
+.file-row .ok-ico { color: var(--good, #1f8a4c); }
+@media (max-width: 1100px) {
+  .polizza-grid { grid-template-columns: 1fr; }
+  .polizza-side { position: static; }
+}
+@media print {
+  @page { size: A4; margin: 8mm; }
+  body { background: #fff !important; }
+  .app { display: block !important; height: auto !important; margin: 0 !important; border: 0 !important; box-shadow: none !important; overflow: visible !important; }
+  .sidebar, .page-head, .polizze-tabs, .polizza-docs > .card-head, .polizza-docs > .notice, .toasts, .assistant-btn, .menu-btn { display: none !important; }
+  .main { padding: 0 !important; overflow: visible !important; height: auto !important; }
+  .polizza-grid { display: none !important; }
+  .polizza-wrap { display: block; }
+  .polizza-docs { border: 0; box-shadow: none; padding: 0; }
+  .doc-pages { background: none; padding: 0; margin: 0; gap: 0; display: block; overflow: visible; }
+  .doc-page { box-shadow: none; padding: 0; break-after: page; zoom: var(--print-zoom, 1); }
+  .doc-page:last-child { break-after: auto; }
+  .doc-sheet td, .doc-sheet { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
+
 /* ---------- Responsive ---------- */
 @media (max-width: 1200px) {
   .stats, .quarters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -505,3 +599,4 @@ details { margin-top: 8px; font-size: 13px; }
   .stepper { grid-template-columns: 1fr 1fr; }
   .extra-row { grid-template-columns: 1fr 1fr; }
 }
+.h3-note { text-transform: none; font-weight: 400; letter-spacing: 0; }

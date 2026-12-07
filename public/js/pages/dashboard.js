@@ -1,8 +1,11 @@
 import { html, useState, useMemo } from '/vendor/preact.js';
 import { Icon, PageHead, StatCard, Badge, MonthChart, Meter, Empty, eur, fdate, today, addDays, praticaKind } from '../ui.js';
 import { useData, derived, saveRecord, go, logEvento } from '../store.js';
-import { riepilogoAnno, calcPratica, competenza, isAttiva, daRichiamare, STATI_PRATICA, STATI_CLIENTE, GIORNI_RICHIAMO } from '../calc.js';
+import { riepilogoAnno, riepilogoTutto, calcPratica, competenza, isAttiva, daRichiamare, STATI_PRATICA, STATI_CLIENTE, GIORNI_RICHIAMO } from '../calc.js';
 import { UpdateBanner } from '../update.js';
+
+const ORDINE = { oggi: 0, prossimi: 1, scaduti: 2 };
+const GRUPPI = [['oggi', 'Oggi'], ['prossimi', 'Prossimi 2 giorni'], ['scaduti', 'Scaduti']];
 
 export function Dashboard() {
   const data = useData();
@@ -14,7 +17,12 @@ export function Dashboard() {
     return [...s].sort((a, b) => b - a);
   }, [data.pratiche]);
   const [anno, setAnno] = useState(new Date().getFullYear());
-  const r = useMemo(() => riepilogoAnno(anno, data.pratiche, d.extraBy, data.incassi, data.obiettivi, data.settings.obiettivo_mensile), [data, anno]);
+  // anno 0 = "Tutto": un riepilogo per anno invece che per mese.
+  const r = useMemo(() => {
+    const args = [data.pratiche, d.extraBy, data.incassi, data.obiettivi, data.settings.obiettivo_mensile];
+    return anno ? riepilogoAnno(anno, ...args) : riepilogoTutto(...args);
+  }, [data, anno]);
+  const nomeAnno = anno || 'totale';
 
   const attive = data.pratiche.filter(isAttiva);
   // Clienti fermi da 3 settimane (primo contatto o follow-up vecchio, nessuna modifica): i più recenti prima.
@@ -25,7 +33,14 @@ export function Dashboard() {
     ...data.attivita.filter((a) => !a.completata && a.data <= addDays(oggi, 2)).map((a) => ({ key: `a${a.id}`, tipo: 'Attività', titolo: a.titolo, data: a.data, cliente: d.clientiById.get(a.cliente_id), a })),
     ...data.clienti.filter((c) => c.follow_up && c.follow_up <= addDays(oggi, 2) && !['non_interessato', 'chiuso_perso'].includes(c.stato) && !inRichiamo.has(c.id))
       .map((c) => ({ key: `c${c.id}`, tipo: 'Follow-up', titolo: c.quando_acquistare ? `Richiamare · ${c.quando_acquistare}` : 'Richiamare', data: c.follow_up, cliente: c })),
-  ].sort((x, y) => x.data.localeCompare(y.data));
+  ]
+    .map((t) => ({ ...t, gruppo: t.data === oggi ? 'oggi' : t.data > oggi ? 'prossimi' : 'scaduti' }))
+    // Prima oggi, poi i prossimi 2 giorni, poi gli scaduti (i più recenti per primi).
+    .sort((x, y) => ORDINE[x.gruppo] - ORDINE[y.gruppo] || (x.gruppo === 'scaduti' ? y.data.localeCompare(x.data) : x.data.localeCompare(y.data)));
+  const [filtro, setFiltro] = useState('');
+  const [mostra, setMostra] = useState(12);
+  const conta = (g) => daFare.filter((t) => t.gruppo === g).length;
+  const daFareVisibili = daFare.filter((t) => !filtro || t.gruppo === filtro);
   // "Ignora" su una card scaduta già fatta: l'attività diventa completata, il follow-up viene tolto (resta nello storico del cliente).
   const ignora = (t) => (t.a
     ? saveRecord('attivita', { id: t.a.id, completata: 1 }, 'Attività segnata come fatta')
@@ -44,16 +59,16 @@ export function Dashboard() {
 
     <div class="stats">
       <${StatCard} label="Pratiche attive" value=${attive.length} sub=${`${attive.filter((p) => p.stato === 'approvata').length} approvate · ${attive.filter((p) => p.stato === 'in_elaborazione').length} in elaborazione`} icon="file" />
-      <${StatCard} label=${`Firmato ${anno}`} value=${eur(r.firmato, false)} sub=${`su obiettivo ${eur(r.obiettivoAnnuale, false)}`} icon="pen" accent="blue" />
+      <${StatCard} label=${`Firmato ${nomeAnno}`} value=${eur(r.firmato, false)} sub=${`su obiettivo ${eur(r.obiettivoAnnuale, false)}`} icon="pen" accent="blue" />
       <${StatCard} label="In lavorazione" value=${eur(r.aperto - r.firmato, false)} sub="provvigioni non ancora firmate" icon="trend" accent="orange" />
-      <${StatCard} label=${`Incassato ${anno}`} value=${eur(r.incassato, false)} sub=${`${r.mesi.filter((m) => m.incassato > 0).length} mesi con incassi`} icon="wallet" />
+      <${StatCard} label=${`Incassato ${nomeAnno}`} value=${eur(r.incassato, false)} sub=${((n) => `${n} ${anno ? (n === 1 ? 'mese' : 'mesi') : (n === 1 ? 'anno' : 'anni')} con incassi`)(r.mesi.filter((m) => m.incassato > 0).length)} icon="wallet" />
     </div>
 
     <div class="grid-2">
       <div class="card">
-        <div class="card-head"><h2>Provvigioni agente per mese</h2>
-          <label class="date-chip"><${Icon} name="calendar" /><select value=${anno} onChange=${(e) => setAnno(Number(e.target.value))} aria-label="Anno">${anni.map((a) => html`<option value=${a}>Anno ${a}</option>`)}</select></label></div>
-        <div class="goal"><div><small class="muted">Obiettivo annuale</small><strong>${eur(r.firmato, false)} <span class="muted">/ ${eur(r.obiettivoAnnuale, false)}</span></strong></div><${Meter} value=${r.firmato} max=${r.obiettivoAnnuale} /></div>
+        <div class="card-head"><h2>Provvigioni agente per ${anno ? 'mese' : 'anno'}</h2>
+          <label class="date-chip"><${Icon} name="calendar" /><select value=${anno} onChange=${(e) => setAnno(Number(e.target.value))} aria-label="Anno">${anni.map((a) => html`<option value=${a}>Anno ${a}</option>`)}<option value="0">Tutto</option></select></label></div>
+        <div class="goal"><div><small class="muted">${anno ? 'Obiettivo annuale' : 'Somma degli obiettivi annuali'}</small><strong>${eur(r.firmato, false)} <span class="muted">/ ${eur(r.obiettivoAnnuale, false)}</span></strong></div><${Meter} value=${r.firmato} max=${r.obiettivoAnnuale} /></div>
         <${MonthChart} mesi=${r.mesi} />
       </div>
       <div class="card">
@@ -70,8 +85,12 @@ export function Dashboard() {
     </div>
 
     <div class="card">
-      <div class="card-head"><h2>Da fare <span class="muted">· scaduti, oggi e prossimi 2 giorni</span></h2><a class="btn ghost sm" href="#/calendario">Calendario<${Icon} name="right" /></a></div>
-      ${daFare.length ? html`<div class="todo-grid">${daFare.slice(0, 12).map((t) => html`<div class="todo card" key=${t.key}>
+      <div class="card-head"><h2>Da fare</h2><a class="btn ghost sm" href="#/calendario">Calendario<${Icon} name="right" /></a></div>
+      <div class="chips todo-filters">
+        <button class=${`chip ${!filtro ? 'on' : ''}`} onClick=${() => { setFiltro(''); setMostra(12); }}>Tutti<span>${daFare.length}</span></button>
+        ${GRUPPI.map(([k, l]) => html`<button class=${`chip ${filtro === k ? 'on' : ''} ${k === 'scaduti' && conta(k) ? 'warn' : ''}`} onClick=${() => { setFiltro(filtro === k ? '' : k); setMostra(12); }}>${l}<span>${conta(k)}</span></button>`)}
+      </div>
+      ${daFareVisibili.length ? html`<div class="todo-grid">${daFareVisibili.slice(0, mostra).map((t) => html`<div class="todo card" key=${t.key}>
         <div class="todo-top"><span class=${`pill ${t.data < oggi ? 'late' : ''}`}><${Icon} name="clock" size=${12} />${t.data < oggi ? `Scaduto ${fdate(t.data)}` : t.data === oggi ? 'Oggi' : fdate(t.data)}</span><small class="muted">${t.tipo}</small></div>
         <strong>${t.cliente?.ragione_sociale ?? t.titolo}</strong>
         <p class="muted">${t.cliente ? t.titolo : ''}</p>
@@ -81,7 +100,9 @@ export function Dashboard() {
           ${t.tipo === 'Follow-up' && html`<button class="btn sm" onClick=${() => saveRecord('clienti', { id: t.cliente.id, follow_up: addDays(oggi, 7) }, 'Follow-up spostato di 7 giorni')}>+7 giorni</button>`}
           ${t.data < oggi && html`<button class="btn ghost sm" title="Già fatto: togli la card dalla lista" onClick=${() => ignora(t)}><${Icon} name="x" />Ignora</button>`}
         </div>
-      </div>`)}</div>` : html`<${Empty} icon="check" title="Tutto in ordine">Nessuna attività o follow-up in scadenza.</${Empty}>`}
+      </div>`)}</div>
+      ${daFareVisibili.length > mostra && html`<div class="more"><button class="btn" onClick=${() => setMostra(mostra + 24)}>Mostra altri (${daFareVisibili.length - mostra})</button></div>`}`
+      : html`<${Empty} icon="check" title="Tutto in ordine">${filtro ? 'Niente in questa categoria.' : 'Nessuna attività o follow-up in scadenza.'}</${Empty}>`}
     </div>
 
     <div class="card">

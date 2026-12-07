@@ -11,13 +11,14 @@ import { Calendario } from './pages/calendario.js';
 import { Obiettivi } from './pages/obiettivi.js';
 import { Banche } from './pages/banche.js';
 import { Preventivatore } from './pages/preventivatore.js';
+import { Polizze } from './pages/polizze.js';
 import { Impostazioni } from './pages/impostazioni.js';
 
 const NAV = [
   [{ id: '', label: 'Dashboard', icon: 'grid' }, { id: 'pratiche', label: 'Pratiche', icon: 'file' }, { id: 'clienti', label: 'Clienti & Lead', icon: 'users' }, { id: 'calendario', label: 'Calendario', icon: 'calendar' }, { id: 'obiettivi', label: 'Obiettivi', icon: 'target' }, { id: 'analisi', label: 'Analisi provvigioni', icon: 'pie' }],
-  [{ id: 'banche', label: 'Banche', icon: 'bank' }, { id: 'preventivatore', label: 'Preventivatore', icon: 'calc' }, { id: 'impostazioni', label: 'Impostazioni', icon: 'settings' }],
+  [{ id: 'banche', label: 'Banche', icon: 'bank' }, { id: 'preventivatore', label: 'Preventivatore rate', icon: 'calc' }, { id: 'polizze', label: 'Preventivatore polizze', icon: 'shield' }, { id: 'impostazioni', label: 'Impostazioni', icon: 'settings' }],
 ];
-const PAGES = { '': Dashboard, pratiche: Pratiche, clienti: Clienti, calendario: Calendario, obiettivi: Obiettivi, analisi: Analisi, banche: Banche, preventivatore: Preventivatore, impostazioni: Impostazioni };
+const PAGES = { '': Dashboard, pratiche: Pratiche, clienti: Clienti, calendario: Calendario, obiettivi: Obiettivi, analisi: Analisi, banche: Banche, preventivatore: Preventivatore, polizze: Polizze, impostazioni: Impostazioni };
 
 function SearchPalette({ onClose }) {
   const data = useData();

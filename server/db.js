@@ -10,6 +10,12 @@ export const TABLES = {
     settore: 'text',
     provincia: 'text',
     referente: 'text',
+    referente_cognome: 'text',
+    partita_iva: 'text',
+    codice_fiscale: 'text',
+    indirizzo: 'text',
+    comune: 'text',
+    cap: 'text',
     email: 'text',
     telefono: 'text',
     stato: 'enum:cold_call,gatekeeping,interessato,in_trattativa,cliente,al_momento_no,non_interessato,chiuso_perso',
@@ -269,12 +275,23 @@ export function loadAll(db) {
  * Sostituisce tutti i dati con quelli importati (in un'unica transazione).
  * Allegati e timeline non esistono nell'Excel: vengono conservati e ricollegati al cliente con lo stesso nome.
  */
+/** Tabelle con i dati del CRM, in ordine di eliminazione (prima i dipendenti). Le impostazioni restano. */
+const DATA_TABLES = ['pratica_extra', 'incassi', 'attivita', 'eventi', 'allegati', 'pratiche', 'clienti', 'banche', 'tassi', 'obiettivi'];
+
+/** Svuota tutti i dati del CRM (non le impostazioni). */
+export function clearAll(db) {
+  transaction(db, () => {
+    for (const t of DATA_TABLES) db.exec(`DELETE FROM ${t}`);
+    db.exec('DELETE FROM sqlite_sequence');
+  });
+}
+
 export function replaceAll(db, data) {
   transaction(db, () => {
     const keep = (t) => db.prepare(`SELECT x.*, c.ragione_sociale AS _nome FROM ${t} x JOIN clienti c ON c.id = x.cliente_id`).all();
     const allegati = keep('allegati');
     const eventi = keep('eventi');
-    for (const t of ['pratica_extra', 'incassi', 'attivita', 'eventi', 'allegati', 'pratiche', 'clienti', 'banche', 'tassi', 'obiettivi']) db.exec(`DELETE FROM ${t}`);
+    for (const t of DATA_TABLES) db.exec(`DELETE FROM ${t}`);
     db.exec('DELETE FROM sqlite_sequence');
     const clienteIds = new Map();
     const byName = new Map();

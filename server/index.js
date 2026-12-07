@@ -3,9 +3,10 @@ import fs from 'node:fs';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { openDb, TABLES, clean, insert, update, transaction, loadAll, replaceAll, setSettings, getSettings, backupTo, ValidationError } from './db.js';
+import { openDb, TABLES, clean, insert, update, transaction, loadAll, replaceAll, clearAll, setSettings, getSettings, backupTo, ValidationError } from './db.js';
 import { parseWorkbook } from './importer.js';
-import { exportWorkbook } from './exporter.js';
+import { exportWorkbook, exportPratica, exportPraticaPdf } from './exporter.js';
+import { createPolizze } from './polizze/index.js';
 import { logEvento, diffTesto, praticaNome, oggiItalia } from './eventi.js';
 import { ask, assistantConfigured, assistantModel } from './assistant.js';
 import { createUpdater, RESTART_CODE } from './updater.js';
@@ -18,6 +19,7 @@ const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(ROOT, 'data'));
 const BACKUP_DIR = path.join(DATA_DIR, 'backups');
 const ALLEGATI_DIR = path.join(DATA_DIR, 'allegati');
 const MAX_ALLEGATO = 25 * 1024 * 1024;
+const polizze = createPolizze(path.join(DATA_DIR, 'polizze'));
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
 // Protezione DNS-rebinding: accetta solo questi Host (impostare ALLOWED_HOSTS=* per disattivare).
@@ -130,6 +132,18 @@ const clienteRow = (id) => (id ? db.prepare('SELECT * FROM clienti WHERE id = ?'
 /** Nome file sicuro da mostrare/scaricare (niente percorsi o caratteri di controllo). */
 const safeName = (s) => (String(s || '').replace(/[\u0000-\u001f\u007f/\\]+/g, '_').trim().slice(0, 200) || 'file');
 
+const FIRME = [['application/pdf', '%PDF-'], ['image/png', '\x89PNG'], ['image/jpeg', '\xff\xd8\xff'], ['image/gif', 'GIF8'], ['image/webp', 'RIFF']];
+/** Tipo del file letto dai primi byte; null se non è un PDF o un'immagine. */
+function tipoAnteprima(file) {
+  const fd = fs.openSync(file, 'r');
+  const head = Buffer.alloc(12);
+  fs.readSync(fd, head, 0, 12, 0);
+  fs.closeSync(fd);
+  const s = head.toString('latin1');
+  const t = FIRME.find(([, sig]) => s.startsWith(sig))?.[0] ?? null;
+  return t === 'image/webp' && s.slice(8, 12) !== 'WEBP' ? null : t;
+}
+
 async function allegati(req, res, url, id) {
   const m = req.method;
   if (m === 'POST' && id === undefined) {
@@ -153,11 +167,14 @@ async function allegati(req, res, url, id) {
     const full = path.join(ALLEGATI_DIR, row.file);
     if (!fs.existsSync(full)) throw new HttpError(404, 'File non trovato sul disco');
     const ascii = row.nome.replace(/[^\x20-\x7e]/g, '_').replace(/"/g, '');
+    // Anteprima nel CRM solo per PDF e immagini riconosciuti dal contenuto (non dal nome): mai HTML o script.
+    const tipo = url.searchParams.get('inline') ? tipoAnteprima(full) : null;
     res.writeHead(200, {
       ...SECURITY_HEADERS,
-      'Content-Type': 'application/octet-stream',
+      ...(tipo ? { 'X-Frame-Options': 'SAMEORIGIN', 'Content-Security-Policy': "frame-ancestors 'self'" } : {}),
+      'Content-Type': tipo || 'application/octet-stream',
       'Content-Length': fs.statSync(full).size,
-      'Content-Disposition': `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(row.nome)}`,
+      'Content-Disposition': `${tipo ? 'inline' : 'attachment'}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(row.nome)}`,
       'Cache-Control': 'no-store',
     });
     return fs.createReadStream(full).pipe(res);
@@ -171,11 +188,45 @@ async function allegati(req, res, url, id) {
   throw new HttpError(405, 'Metodo non consentito');
 }
 
+// Preventivatore polizze: i file Excel originali vengono caricati dall'utente e restano nella cartella dati.
+async function polizzeApi(req, res, m, tipo, azione) {
+  if (!tipo) {
+    if (m === 'GET') return send(res, 200, polizze.stato());
+    if (m === 'POST') {
+      const nome = safeName(decodeURIComponent(req.headers['x-filename'] || ''));
+      const buf = await readBody(req, 20 * 1024 * 1024);
+      try {
+        const id = polizze.salva(nome, buf);
+        return send(res, 200, { id, stato: polizze.stato() });
+      } catch (e) {
+        throw new HttpError(e.status || 500, e.message);
+      }
+    }
+  }
+  if (!/^[BC]\d$/.test(tipo || '')) throw new HttpError(404, 'Preventivatore non trovato');
+  if (m === 'DELETE' && !azione) {
+    polizze.elimina(tipo);
+    return send(res, 200, polizze.stato());
+  }
+  if (m === 'GET' && !azione) {
+    const s = polizze.schema(tipo);
+    if (!s) throw new HttpError(404, 'File del preventivatore non caricato');
+    return send(res, 200, s);
+  }
+  if (m === 'POST' && azione === 'calcola') {
+    const { valori, documento } = await readJson(req);
+    const r = polizze.calcola(tipo, valori && typeof valori === 'object' ? valori : {}, typeof documento === 'string' ? documento : null);
+    if (!r) throw new HttpError(404, 'File del preventivatore non caricato');
+    return send(res, 200, r);
+  }
+  throw new HttpError(405, 'Metodo non consentito');
+}
+
 async function api(req, res, url) {
   const parts = url.pathname.split('/').filter(Boolean).slice(1); // dopo "api"
   const [resource, idRaw] = parts;
   const id = /^\d+$/.test(idRaw ?? '') ? Number(idRaw) : undefined;
-  if (idRaw !== undefined && id === undefined && resource !== 'update') throw new HttpError(400, 'ID non valido');
+  if (idRaw !== undefined && id === undefined && resource !== 'update' && resource !== 'polizze') throw new HttpError(400, 'ID non valido');
   const m = req.method;
 
   // Le richieste che modificano dati devono avere l'header custom: un sito esterno non può inviarlo senza CORS (anti-CSRF).
@@ -262,6 +313,36 @@ async function api(req, res, url) {
     pruneBackups('pre-import-', 10);
     replaceAll(db, parsed.data);
     return send(res, 200, { imported: true, summary: parsed.summary, backup: path.basename(backup) });
+  }
+
+  // Eliminazione di tutti i dati: richiede la parola di conferma; prima salva database e allegati nei backup.
+  if (resource === 'reset' && m === 'POST') {
+    const { conferma } = await readJson(req);
+    if (conferma !== 'ELIMINA') throw new ValidationError('Conferma mancante');
+    const t = stamp();
+    const backup = await backupTo(db, path.join(BACKUP_DIR, `pre-reset-${t}.sqlite`));
+    if (fs.existsSync(ALLEGATI_DIR)) fs.renameSync(ALLEGATI_DIR, path.join(BACKUP_DIR, `allegati-pre-reset-${t}`));
+    clearAll(db);
+    console.log(`Dati del CRM eliminati (backup: ${path.basename(backup)})`);
+    return send(res, 200, { ok: true, backup: path.basename(backup) });
+  }
+
+  if (resource === 'polizze') return polizzeApi(req, res, m, idRaw, parts[2]);
+
+  // Export di una pratica: /export = Excel, /export?formato=pdf = PDF.
+  if (resource === 'pratiche' && id !== undefined && parts[2] === 'export' && m === 'GET') {
+    const p = db.prepare('SELECT * FROM pratiche WHERE id = ?').get(id);
+    if (!p) throw new HttpError(404, 'Pratica non trovata');
+    const cliente = clienteRow(p.cliente_id);
+    const extras = db.prepare('SELECT * FROM pratica_extra WHERE pratica_id = ?').all(id);
+    const nome = `pratica-${p.numero || id}-${cliente?.ragione_sociale ?? ''}`.replace(/[^\w.-]+/g, '-').replace(/-+$/, '').slice(0, 80);
+    if (url.searchParams.get('formato') === 'pdf') {
+      return send(res, 200, exportPraticaPdf(p, cliente, extras), { 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename="${nome}.pdf"` });
+    }
+    return send(res, 200, exportPratica(p, cliente, extras), {
+      'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'Content-Disposition': `attachment; filename="${nome}.xlsx"`,
+    });
   }
 
   if (resource === 'export' && m === 'GET') {

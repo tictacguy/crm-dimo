@@ -5,3 +5,5 @@ test
 *.bat
 .env
 .git
+
+sources

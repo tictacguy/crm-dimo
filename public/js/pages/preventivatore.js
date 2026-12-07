@@ -62,9 +62,9 @@ export function Preventivatore() {
   const [edit, setEdit] = useState(null);
   const [mercato, setMercato] = useState(null);
   return html`<div class="page">
-    <${PageHead} icon="calc" crumb="Preventivatore" title="Preventivatore" sub="Calcolo rata leasing e tassi di riferimento" />
-    <div class="grid-2 even"><${ConAnticipo} /><${Costante} /></div>
-    <div class="grid-2">
+    <${PageHead} icon="calc" crumb="Preventivatore rate" title="Preventivatore rate" sub="Calcolo rata leasing e tassi di riferimento" />
+    <div class="calc-pair"><${ConAnticipo} /><${Costante} /></div>
+    <div class="page-stack">
       <div class="card table-card">
         <div class="card-head"><h2>Tassi di riferimento</h2><button class="btn primary sm" onClick=${() => setEdit({ categoria: '' })}><${Icon} name="plus" />Aggiungi</button></div>
         ${data.tassi.length ? html`<div class="table-scroll"><table class="table hover">

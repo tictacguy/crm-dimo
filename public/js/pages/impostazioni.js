@@ -1,8 +1,52 @@
 import { html, useState, useEffect } from '/vendor/preact.js';
-import { Icon, PageHead, Field, TextInput, NumInput, PctInput, toast } from '../ui.js';
+import { Icon, PageHead, Field, TextInput, NumInput, PctInput, Modal, toast } from '../ui.js';
 import { useData, saveSettings, api, load } from '../store.js';
 import { UpdateCard } from '../update.js';
 import { ASSISTENTE_ATTIVO } from '../assistente.js';
+
+/** Eliminazione di tutti i dati, con due conferme: avviso e poi la parola ELIMINA da scrivere. */
+function EliminaDati() {
+  const data = useData();
+  const [step, setStep] = useState(0);
+  const [parola, setParola] = useState('');
+  const [busy, setBusy] = useState(false);
+  const chiudi = () => { setStep(0); setParola(''); };
+  const elimina = async () => {
+    setBusy(true);
+    try {
+      const r = await api('POST', 'reset', { conferma: parola });
+      await load();
+      chiudi();
+      toast(`Dati eliminati. Backup salvato: ${r.backup}`);
+    } catch (e) {
+      toast(e.message, 'err');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return html`<div class="card pad danger-card">
+    <div class="card-head"><h2>Elimina tutti i dati</h2></div>
+    <p class="muted">Cancella clienti, pratiche, attività, incassi, obiettivi, banche, storico e allegati, per ripartire da zero o reimportare l'Excel. Le impostazioni restano.</p>
+    <p class="muted small">Prima di cancellare il CRM salva comunque un backup del database e degli allegati nella cartella dei backup.</p>
+    <button class="btn danger" onClick=${() => setStep(1)}><${Icon} name="trash" />Elimina tutti i dati…</button>
+    ${step === 1 && html`<${Modal} title="Eliminare tutti i dati?" onClose=${chiudi}
+      footer=${html`<span class="grow"></span><button class="btn" onClick=${chiudi}>Annulla</button><button class="btn danger-solid" onClick=${() => setStep(2)}>Sì, continua</button>`}>
+      <p>Verranno eliminati definitivamente dal CRM:</p>
+      <ul class="danger-list">
+        <li><strong>${data.clienti.length}</strong> clienti e lead, con storico e <strong>${data.allegati.length}</strong> allegati</li>
+        <li><strong>${data.pratiche.length}</strong> pratiche</li>
+        <li><strong>${data.attivita.length}</strong> attività e <strong>${data.incassi.length}</strong> incassi</li>
+        <li>obiettivi, banche e tassi di riferimento</li>
+      </ul>
+      <p class="muted small">Le impostazioni (nome, quote provvigionali) restano. Viene salvato un backup prima di cancellare.</p>
+    </${Modal}>`}
+    ${step === 2 && html`<${Modal} title="Conferma definitiva" onClose=${chiudi}
+      footer=${html`<span class="grow"></span><button class="btn" onClick=${chiudi}>Annulla</button><button class="btn danger-solid" disabled=${parola !== 'ELIMINA' || busy} onClick=${elimina}><${Icon} name="trash" />${busy ? 'Eliminazione…' : 'Elimina tutto'}</button>`}>
+      <p>Per confermare scrivi <strong>ELIMINA</strong> qui sotto.</p>
+      <input class="input" value=${parola} onInput=${(e) => setParola(e.target.value.trim().toUpperCase())} placeholder="ELIMINA" aria-label="Scrivi ELIMINA per confermare" autofocus />
+    </${Modal}>`}
+  </div>`;
+}
 
 function AssistenteCard() {
   const [cfg, setCfg] = useState(null);
@@ -118,7 +162,8 @@ export function Impostazioni() {
     </div>
     <div class="grid-2 even">
       <${UpdateCard} />
-      ${ASSISTENTE_ATTIVO && html`<${AssistenteCard} />`}
+      ${ASSISTENTE_ATTIVO ? html`<${AssistenteCard} />` : html`<${EliminaDati} />`}
     </div>
+    ${ASSISTENTE_ATTIVO && html`<${EliminaDati} />`}
   </div>`;
 }

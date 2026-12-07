@@ -24,7 +24,7 @@ Il CRM si riavvia da solo insieme a Docker Desktop. Se vuoi che parta all'accens
 | OBIETTIVI 2026 | **Obiettivi**: obiettivo annuale e mensile, incassato mensile, pratiche contate come "firmate" |
 | CALENDARIO | **Calendario**: una attività per ogni voce |
 | LEGENDA BANCHE | **Banche**: i criteri di ogni banca e le note generali |
-| Preventivatori | **Preventivatore**: i due calcolatori, i tassi di riferimento, Euribor e IRS |
+| Preventivatori | **Preventivatore rate**: i due calcolatori, i tassi di riferimento, Euribor e IRS |
 
 Le pratiche vengono collegate ai clienti del foglio CRM in base al nome. Se il cliente non c'è nel foglio CRM, viene creato.
 
@@ -42,6 +42,8 @@ Ogni pratica ha un **esito** (menu colorato in cima alla scheda) e un commento:
 | Conclusa | nero | **firmata**: conta nel firmato |
 | Bocciata, Persa | rosso | esce dalla pipeline e dai totali |
 
+Nella scheda di una pratica, i pulsanti **PDF** ed **Excel** scaricano la scheda con i dati principali e gli economics: finanziamento, catena Uninet → Mercurio → agente, polizza, extra e totali. Il PDF è pronto da stampare o da inviare. Entrambi usano l'ultima versione salvata della pratica.
+
 ## Calcolo delle provvigioni
 
 È lo stesso dell'Excel. Per ogni pratica dell'import i totali coincidono con quelli del file al centesimo.
@@ -55,6 +57,10 @@ Ogni pratica ha un **esito** (menu colorato in cima alla scheda) e un commento:
 - NLT: Mercurio = provvigioni totali − quota segnalatore.
 - Una pratica conta nel **firmato** quando ha la data di firma, quando è conclusa oppure quando è segnata *Conta nel firmato*. L'import prende questo segno dalla colonna FIRMATO del foglio OBIETTIVI.
 
+## Selettore dell'anno
+
+In Dashboard, Obiettivi, Analisi provvigioni e Pratiche puoi scegliere un anno oppure **Tutto**. Con *Tutto* i grafici mostrano un valore per anno e l'obiettivo è la somma degli obiettivi annuali, in sola lettura. Le pratiche senza mese contano comunque nel totale dell'anno: in Obiettivi compaiono nella riga *Senza mese*.
+
 ## Analisi provvigioni
 
 La pagina **Analisi provvigioni** mostra, per anno, sul firmato oppure su firmato + in lavorazione:
@@ -67,8 +73,41 @@ La pagina **Analisi provvigioni** mostra, per anno, sul firmato oppure su firmat
 
 - **Da richiamare**: un cliente compare in dashboard (e nel filtro *Da richiamare* della lista clienti) quando da **3 settimane** non c'è nessun contatto: né primo contatto recente, né follow-up, né modifiche. Un follow-up fissato nel futuro lo toglie dall'elenco. Anche *Ho chiamato* lo toglie.
 - **Storico**: nella scheda del cliente c'è la timeline di tutte le modifiche (cliente, pratiche, attività, allegati), con le chiamate e le note. La lista clienti ha la colonna e il filtro *Ultima modifica*.
+- **Dati fiscali e sede**: partita IVA, codice fiscale, indirizzo, CAP, comune e provincia, più nome e cognome del referente. Servono a compilare i preventivi polizze.
 - **Più telefoni ed email**: usa il pulsante **+** nella scheda.
-- **Allegati**: puoi trascinare più file insieme nella scheda del cliente (massimo 25 MB ciascuno).
+- **Allegati**: puoi trascinare più file insieme nella scheda del cliente (massimo 25 MB ciascuno). PDF e immagini si aprono in un visualizzatore dentro il CRM. Gli altri file si scaricano.
+- **Follow-up in rosso**: la data del follow-up è già passata e il cliente non è chiuso. Passa il mouse sulla data per vederlo.
+
+## Dashboard: da fare
+
+Nel riquadro **Da fare** trovi prima le attività e i follow-up di oggi, poi quelli dei prossimi 2 giorni, poi gli scaduti (i più recenti per primi). I filtri *Oggi*, *Prossimi 2 giorni* e *Scaduti* mostrano una sola categoria. Su una card scaduta già fatta, **Ignora** la toglie dall'elenco.
+
+## Preventivatore polizze
+
+La pagina **Preventivatore polizze** calcola i preventivi con i file Excel originali dei broker:
+
+| File | Preventivo |
+|---|---|
+| B1 | Auto |
+| B2 | Veicoli commerciali fino a 35 q.li |
+| B3 | Autocarri oltre 35 q.li e camper |
+| C4 | Beni strumentali da cantiere |
+| C5 | Beni strumentali a impiego fisso |
+
+1. **Carica i file** la prima volta: trascina i 5 file `.xlsx` nella pagina, oppure usa **File tariffe**. Il tipo si riconosce dal nome del file (B1…C5). I file restano solo nella cartella dati del CRM (`/data/polizze`), non nel repository. Per aggiornare le tariffe, carica di nuovo il file.
+2. **Compila il modulo**. Con *Compila dal cliente* scegli un cliente del CRM e il modulo si riempie con ragione sociale, partita IVA, codice fiscale (se manca, usa la partita IVA), nome e cognome del referente, indirizzo, CAP, comune, provincia, email e telefono. Se nell'anagrafica manca qualche dato, un avviso dice quale. I campi che non servono restano nascosti: ad esempio la protezione del credito compare solo se la attivi.
+3. A destra vedi in tempo reale il **totale cliente**, la rata, TAN e TAEG e, nella parte *Solo per te*, il listino, lo sconto e la **provvigione collaboratore**. Se uno sconto supera il massimo consentito compare un avviso.
+4. In basso c'è l'**anteprima dei documenti** con la grafica del file Excel (proposta cliente, modulo di adesione, incarico, privacy, questionari, allegati IVASS e scheda interna). **Stampa / PDF** stampa il documento scelto in formato A4, oppure lo salva come PDF.
+
+Il calcolo usa le formule dei file così come sono: i risultati coincidono con quelli del foglio originale. I valori che nei file venivano da altri fogli Google (tariffe, testi) sono quelli salvati nel file al momento dell'esportazione. Per avere tariffe nuove bisogna caricare file nuovi.
+
+## Notifiche
+
+In basso a destra compaiono al massimo 3 notifiche alla volta. Le conferme spariscono dopo 2 secondi, gli avvisi e gli errori dopo 3,5.
+
+## Impostazioni: elimina tutti i dati
+
+**Impostazioni → Elimina tutti i dati** cancella clienti, pratiche, attività, incassi, obiettivi, banche, storico e allegati. Le impostazioni restano. Servono due conferme: la seconda chiede di scrivere `ELIMINA`. Prima di cancellare, il CRM salva comunque un backup del database e degli allegati nella cartella dei backup.
 
 ## Assistente AI
 
@@ -95,7 +134,7 @@ L'aggiornamento riguarda il codice dell'app (`server/`, `public/`, dipendenze). 
 ## Backup
 
 - In automatico: ogni giorno (vengono tenuti gli ultimi 14), prima di ogni import e prima di ogni aggiornamento, dentro il volume Docker `crm-data`.
-- Gli allegati stanno nel volume, nella cartella `/data/allegati`. Non sono compresi nel file `.sqlite` di backup.
+- Gli allegati stanno nel volume, nella cartella `/data/allegati`, e i file dei preventivatori in `/data/polizze`. Nessuno dei due è compreso nel file `.sqlite` di backup.
 - A mano: in **Impostazioni** trovi *Esporta tutto in Excel* e *Scarica backup database* (file `.sqlite`).
 
 ## Dettagli tecnici
@@ -107,4 +146,5 @@ L'aggiornamento riguarda il codice dell'app (`server/`, `public/`, dipendenze). 
   2. aggiungi `environment: [ALLOWED_HOSTS=*]`.
 
   Fallo solo su una rete fidata, perché il CRM non ha login.
-- Sviluppo senza Docker: `npm install && npm start` (porta 3000). `npm start` avvia `server/launcher.js`, che gestisce riavvii e aggiornamenti. Test: `npm test`. Il test dell'import richiede il file `.xlsx` reale nella cartella.
+- Sviluppo senza Docker: `npm install && npm start` (porta 3000). `npm start` avvia `server/launcher.js`, che gestisce riavvii e aggiornamenti. Test: `npm test`. I test sui file reali (import e preventivatori) partono solo se i file `.xlsx` sono nella cartella `sources/`, che è esclusa da git.
+- Il preventivatore polizze (`server/polizze/`) ricalcola i file Excel con un motore di formule interno (`formula.js`) e disegna i fogli come pagine HTML (`layout.js`). In `spec.js` ci sono, per ogni tipo, i campi del modulo, i risultati e i documenti.

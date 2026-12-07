@@ -100,6 +100,10 @@ const ICONS = {
   refresh: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
   pie: '<path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/>',
   note: '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>',
+  eye: '<path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0"/><circle cx="12" cy="12" r="3"/>',
+  shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>',
+  truck: '<path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M15 18H9"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.62l-3.48-4.35A1 1 0 0 0 17.52 8H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/>',
+  printer: '<path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 9V3a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v6"/><rect x="6" y="14" width="12" height="8" rx="1"/>',
   history: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>',
 };
 
@@ -108,19 +112,19 @@ export const Icon = ({ name, size = 16, class: cls = '' }) =>
 
 // ---------- Toast ----------
 let toastSetter = null;
+const MAX_TOAST = 3;
+/** Notifica breve: al massimo 3 visibili (le più vecchie escono), ognuna sparisce da sola; gli errori restano un po' di più. */
 export function toast(msg, kind = 'ok') {
-  toastSetter?.((t) => [...t, { id: Math.random(), msg, kind }]);
+  if (!toastSetter) return;
+  const id = Math.random();
+  toastSetter((t) => [...t, { id, msg, kind }].slice(-MAX_TOAST));
+  setTimeout(() => toastSetter?.((t) => t.filter((x) => x.id !== id)), kind === 'ok' ? 2000 : 3500);
 }
 export function Toasts() {
   const [items, setItems] = useState([]);
   toastSetter = setItems;
-  useEffect(() => {
-    if (!items.length) return;
-    const t = setTimeout(() => setItems((x) => x.slice(1)), 3500);
-    return () => clearTimeout(t);
-  }, [items]);
   return html`<div class="toasts" role="status" aria-live="polite">
-    ${items.map((t) => html`<div key=${t.id} class=${`toast ${t.kind}`}><${Icon} name=${t.kind === 'err' ? 'alert' : 'check'} />${t.msg}</div>`)}
+    ${items.map((t) => html`<div key=${t.id} class=${`toast ${t.kind}`}><${Icon} name=${t.kind === 'ok' ? 'check' : 'alert'} />${t.msg}</div>`)}
   </div>`;
 }
 
@@ -330,7 +334,7 @@ export function MonthChart({ mesi }) {
           <path d=${colPath(x, y(m.firmato + m.lavorazione) - gap, bw, Math.max(0, hl - gap), true)} fill="url(#hatch-o)" />
           ${m.obiettivo > 0 && html`<line x1=${cx - band * 0.42} x2=${cx + band * 0.42} y1=${y(m.obiettivo)} y2=${y(m.obiettivo)} class="target" />`}
           ${i === peak && html`<text x=${cx} y=${y(m.firmato + m.lavorazione) - 6} class="peak" text-anchor="middle">${tickFmt(Math.round(m.firmato + m.lavorazione), 10000)}</text>`}
-          <text x=${cx} y=${H - 6} class="tick" text-anchor="middle">${m.nome.slice(0, 3)}</text>
+          <text x=${cx} y=${H - 6} class="tick" text-anchor="middle">${m.breve ?? m.nome.slice(0, 3)}</text>
           <rect x=${padL + band * i} y=${padT} width=${band} height=${plotH} fill="transparent" tabindex="0"
             aria-label=${`${m.nome}: firmato ${eur(m.firmato)}, in lavorazione ${eur(m.lavorazione)}, obiettivo ${eur(m.obiettivo)}`}
             onPointerEnter=${() => setHover(i)} onPointerLeave=${() => setHover(null)} onFocus=${() => setHover(i)} onBlur=${() => setHover(null)} />

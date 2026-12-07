@@ -63,7 +63,7 @@ export function Pratiche({ parts, query }) {
     </div>
     <div class="filters">
       <div class="search-box"><${Icon} name="search" /><input placeholder="Cerca cliente, banca, bene, fornitore…" value=${f.q} onInput=${(e) => set('q')(e.target.value)} /></div>
-      <${Select} value=${f.anno} onInput=${set('anno')} placeholder="Tutti gli anni" options=${anni.map((a) => [String(a), String(a)])} />
+      <${Select} value=${f.anno} onInput=${set('anno')} placeholder="Tutto" options=${anni.map((a) => [String(a), String(a)])} />
       <${Select} value=${f.mese} onInput=${set('mese')} placeholder="Tutti i mesi" options=${MESI.map((m, i) => [String(i + 1), m])} />
       <${Select} value=${f.tipo} onInput=${set('tipo')} placeholder="Leasing + NLT" options=${[['leasing', 'Leasing'], ['nlt', 'Noleggio lungo termine']]} />
       <${Select} value=${f.banca} onInput=${set('banca')} placeholder="Tutte le banche" options=${banche.map((b) => [b, b])} />
@@ -128,10 +128,16 @@ export function PraticaForm({ pratica, clienteId, onClose }) {
   const steps = [['data_incarico', 'Incarico'], ['data_istruttoria', 'Istruttoria'], ['data_esito', 'Esito'], ['data_firma', 'Firma contratto']];
 
   return html`<${Drawer} wide title=${pratica ? `Pratica ${pratica.numero ? `n. ${pratica.numero}` : ''} · ${cliente?.ragione_sociale ?? ''}` : 'Nuova pratica'} subtitle=${pratica ? `${nlt ? 'Noleggio lungo termine' : 'Leasing / finanziamento'} · ${STATI_PRATICA[p.stato]}` : null} onClose=${onClose}
-    footer=${html`${pratica && html`<button class="btn danger ghost" onClick=${remove}><${Icon} name="trash" />Elimina</button>`}<span class="grow"></span>${err && html`<span class="err">${err}</span>`}
+    footer=${html`${pratica && html`<button class="btn danger ghost" onClick=${remove}><${Icon} name="trash" />Elimina</button>
+        <a class="btn ghost" href=${`/api/pratiche/${pratica.id}/export?formato=pdf`} download title="Scarica in PDF i dati principali e gli economics della pratica (ultima versione salvata)"><${Icon} name="download" />PDF</a>
+        <a class="btn ghost" href=${`/api/pratiche/${pratica.id}/export`} download title="Scarica in Excel i dati principali e gli economics della pratica (ultima versione salvata)"><${Icon} name="table" />Excel</a>`}<span class="grow"></span>${err && html`<span class="err">${err}</span>`}
       <button class="btn" onClick=${onClose}>Annulla</button><button class="btn primary" disabled=${saving} onClick=${save}><${Icon} name="check" />Salva pratica</button>`}>
 
-    <div class="stepper">${steps.map(([k, l], i) => html`<div class=${`step ${p[k] ? 'done' : ''}`}><span class="dot">${p[k] ? html`<${Icon} name="check" size=${12} />` : i + 1}</span><div><strong>${l}</strong><small class="muted">${fdate(p[k])}</small></div></div>`)}</div>
+    <div class=${`stepper ${p.stato === 'conclusa' ? 'complete' : ''}`}>${steps.map(([k, l], i) => {
+      // Una pratica conclusa (firmata) ha completato tutto l'iter, anche se mancano alcune date.
+      const done = p.stato === 'conclusa' || !!p[k];
+      return html`<div class=${`step ${done ? 'done' : ''}`}><span class="dot">${done ? html`<${Icon} name="check" size=${12} />` : i + 1}</span><div><strong>${l}</strong><small class="muted">${p[k] ? fdate(p[k]) : done ? 'Completato' : '—'}</small></div></div>`;
+    })}</div>
 
     <section class="form-section esito">
       <h3>Esito pratica</h3>

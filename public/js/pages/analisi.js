@@ -27,7 +27,7 @@ export function Analisi() {
   return html`<div class="page">
     <${PageHead} icon="pie" crumb="Analisi" title="Analisi provvigioni" sub="Da dove arrivano le tue provvigioni e quanto resta a Mercurio e Uninet"
       actions=${html`<${Segmented} value=${base} onInput=${setBase} options=${[['firmato', 'Firmato'], ['pipeline', 'Firmato + in lavorazione']]} />
-        <label class="date-chip"><${Icon} name="calendar" /><select value=${anno} onChange=${(e) => setAnno(Number(e.target.value))} aria-label="Anno">${anni.map((y) => html`<option value=${y}>Anno ${y}</option>`)}<option value="0">Tutti gli anni</option></select></label>`} />
+        <label class="date-chip"><${Icon} name="calendar" /><select value=${anno} onChange=${(e) => setAnno(Number(e.target.value))} aria-label="Anno">${anni.map((y) => html`<option value=${y}>Anno ${y}</option>`)}<option value="0">Tutto</option></select></label>`} />
 
     <div class="stats">
       <${StatCard} label=${`Hai generato ${periodo}`} value=${eur(a.tu, false)} sub=${`${a.pratiche} pratiche · ${pctOf(a.tu, a.lordo)} del totale`} icon="wallet" accent="blue" />

@@ -57,7 +57,7 @@ export function Clienti({ parts, query }) {
       (!f.provincia || c.provincia === f.provincia) &&
       follow(c) &&
       filtroModifica(f.modifica, c.ultimo_aggiornamento, oggi) &&
-      (!nq || norm(`${c.ragione_sociale} ${c.referente} ${c.telefono} ${c.email} ${c.note} ${c.note_extra}`).includes(nq)));
+      (!nq || norm(`${c.ragione_sociale} ${c.referente} ${c.referente_cognome} ${c.partita_iva} ${c.comune} ${c.telefono} ${c.email} ${c.note} ${c.note_extra}`).includes(nq)));
     // Ordinamento di default in base al filtro: da richiamare come in dashboard (i più recenti prima).
     const [key, dir] = sort.key ? [sort.key, sort.dir] : f.follow === 'richiamare' ? ['richiamo', -1] : f.follow ? ['follow', 1] : f.modifica ? ['modifica', -1] : [];
     if (!key) return list;
@@ -95,9 +95,9 @@ export function Clienti({ parts, query }) {
           const richiamo = daRichiamare(c, oggi);
           return html`<tr key=${c.id} tabindex="0" onClick=${() => go(`/clienti/${c.id}`)} onKeyDown=${(e) => e.key === 'Enter' && go(`/clienti/${c.id}`)}>
             <td><div class="cell-main"><div class="avatar sm">${c.ragione_sociale.slice(0, 1)}</div><div><strong>${c.ragione_sociale}${na > 0 && html` <span class="clip-count" title=${`${na} allegati`}><${Icon} name="clip" size=${12} />${na}</span>`}</strong><small class="muted">${[c.settore, c.provincia].filter(Boolean).join(' · ') || '—'}</small></div></div></td>
-            <td class="contact"><span class="clip-line">${c.referente ?? '—'}</span><small class="muted clip-line">${lista(c.telefono)[0] ?? ''}${lista(c.telefono).length > 1 ? ` +${lista(c.telefono).length - 1}` : ''}</small></td>
+            <td class="contact"><span class="clip-line">${[c.referente, c.referente_cognome].filter(Boolean).join(' ') || '—'}</span><small class="muted clip-line">${lista(c.telefono)[0] ?? ''}${lista(c.telefono).length > 1 ? ` +${lista(c.telefono).length - 1}` : ''}</small></td>
             <td>${c.stato ? html`<${Badge} kind=${clienteKind(c.stato)}>${STATI_CLIENTE[c.stato]}</${Badge}>` : html`<span class="muted">—</span>`}</td>
-            <td class=${late ? 'late' : ''}>${late && html`<${Icon} name="alert" size=${13} /> `}${fdate(c.follow_up)}</td>
+            <td class=${late ? 'late' : ''} title=${late ? 'Follow-up scaduto: la data è già passata e il cliente non è chiuso' : ''}>${late && html`<${Icon} name="alert" size=${13} /> `}${fdate(c.follow_up)}</td>
             <td title=${fdate(c.ultimo_aggiornamento)}>${richiamo ? html`<span class="pill late" title="Nessun contatto da 3 settimane"><${Icon} name="phone" size=${11} />${ago(c.ultimo_aggiornamento, oggi)}</span>` : html`<span class="muted">${ago(c.ultimo_aggiornamento, oggi)}</span>`}</td>
             <td>${fdate(c.data_primo_contatto)}</td>
             <td class="r">${np || ''}</td>
@@ -156,11 +156,23 @@ function ClienteForm({ cliente, onClose }) {
         <${Field} label="Ragione sociale *" span="2"><${TextInput} value=${c.ragione_sociale} onInput=${set('ragione_sociale')} /></${Field}>
         <${Field} label="Stato"><${Select} value=${c.stato} onInput=${set('stato')} options=${Object.entries(STATI_CLIENTE)} /></${Field}>
         <${Field} label="Settore"><input class="input" list="settori" value=${c.settore ?? ''} onInput=${(e) => set('settore')(e.target.value)} /><datalist id="settori">${[...new Set(data.clienti.map((x) => x.settore).filter(Boolean))].map((s) => html`<option value=${s} />`)}</datalist></${Field}>
-        <${Field} label="Provincia"><${TextInput} value=${c.provincia} onInput=${(v) => set('provincia')(v.toUpperCase())} maxLength="6" /></${Field}>
-        <${Field} label="Referente (nome cliente)"><${TextInput} value=${c.referente} onInput=${set('referente')} /></${Field}>
+        <${Field} label="Nome referente"><${TextInput} value=${c.referente} onInput=${set('referente')} /></${Field}>
+        <${Field} label="Cognome referente"><${TextInput} value=${c.referente_cognome} onInput=${set('referente_cognome')} /></${Field}>
         <div class="field"><span class="field-label">Telefoni</span><${MultiInput} type="tel" value=${c.telefono} onInput=${set('telefono')} placeholder="Es. 333 1234567" addLabel="Aggiungi numero" /></div>
         <div class="field"><span class="field-label">Email</span><${MultiInput} type="email" value=${c.email} onInput=${set('email')} placeholder="nome@azienda.it" addLabel="Aggiungi email" /></div>
         <${Field} label="Mail mandata?"><${YesNo} value=${c.mail_inviata} onInput=${set('mail_inviata')} /></${Field}>
+      </div>
+    </section>
+    <section class="form-section">
+      <h3>Dati fiscali e sede <span class="muted h3-note">· usati per compilare i preventivi polizze</span></h3>
+      <div class="form-grid">
+        <${Field} label="Partita IVA"><${TextInput} value=${c.partita_iva} onInput=${(v) => set('partita_iva')(v.replace(/\s/g, ''))} maxLength="16" /></${Field}>
+        <${Field} label="Codice fiscale" hint="Se vuoto si usa la partita IVA"><${TextInput} value=${c.codice_fiscale} onInput=${(v) => set('codice_fiscale')(v.replace(/\s/g, '').toUpperCase())} maxLength="16" /></${Field}>
+        <span></span>
+        <${Field} label="Indirizzo" span="2"><${TextInput} value=${c.indirizzo} onInput=${set('indirizzo')} placeholder="Via e numero civico" /></${Field}>
+        <${Field} label="CAP"><${TextInput} value=${c.cap} onInput=${set('cap')} maxLength="5" inputmode="numeric" /></${Field}>
+        <${Field} label="Comune" span="2"><${TextInput} value=${c.comune} onInput=${set('comune')} /></${Field}>
+        <${Field} label="Provincia" hint="Sigla, es. TV"><${TextInput} value=${c.provincia} onInput=${(v) => set('provincia')(v.toUpperCase())} maxLength="6" /></${Field}>
       </div>
     </section>
     <section class="form-section">
@@ -196,8 +208,31 @@ function ClienteForm({ cliente, onClose }) {
   </${Drawer}>`;
 }
 
+const anteprima = (a) => /pdf|image\/(png|jpe?g|gif|webp)/i.test(a.mime || '') || /\.(pdf|png|jpe?g|gif|webp)$/i.test(a.nome);
+
+/** Visualizzatore integrato per PDF e immagini, sopra la scheda del cliente. */
+function Viewer({ allegato, onClose }) {
+  useEffect(() => {
+    // Esc chiude solo il visualizzatore, non anche la scheda sotto.
+    const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } };
+    addEventListener('keydown', onKey, true);
+    return () => removeEventListener('keydown', onKey, true);
+  }, []);
+  const src = `/api/allegati/${allegato.id}?inline=1`;
+  const img = /^image\//i.test(allegato.mime || '') || /\.(png|jpe?g|gif|webp)$/i.test(allegato.nome);
+  return html`<div class="overlay center viewer-overlay" onMouseDown=${(e) => e.target === e.currentTarget && onClose()}>
+    <div class="viewer" role="dialog" aria-modal="true" aria-label=${allegato.nome}>
+      <header class="drawer-head"><div><h2 class="clip-line">${allegato.nome}</h2><p class="muted">${fsize(allegato.dimensione || 0)} · caricato il ${fdate(allegato.creato.slice(0, 10))}</p></div>
+        <div class="actions"><a class="btn sm" href=${`/api/allegati/${allegato.id}`} download=${allegato.nome}><${Icon} name="download" />Scarica</a>
+        <button class="icon-btn" onClick=${onClose} aria-label="Chiudi"><${Icon} name="x" /></button></div></header>
+      <div class="viewer-body">${img ? html`<img src=${src} alt=${allegato.nome} />` : html`<iframe src=${src} title=${allegato.nome}></iframe>`}</div>
+    </div>
+  </div>`;
+}
+
 function Allegati({ cliente }) {
   const data = useData();
+  const [aperto, setAperto] = useState(null);
   const [busy, setBusy] = useState(false);
   const [drag, setDrag] = useState(false);
   const list = data.allegati.filter((a) => a.cliente_id === cliente.id);
@@ -220,10 +255,14 @@ function Allegati({ cliente }) {
       <small class="muted">Contratti, documenti, preventivi… anche più file insieme (max 25 MB ciascuno)</small>
     </label>
     ${list.length > 0 && html`<div class="list">${list.map((a) => html`<div class="list-row" key=${a.id}>
-      <${Icon} name="file" class="muted" /><span><a class="file-link" href=${`/api/allegati/${a.id}`} download=${a.nome}>${a.nome}</a> <small class="muted">${fsize(a.dimensione || 0)} · ${fdate(a.creato.slice(0, 10))}</small></span>
+      <${Icon} name="file" class="muted" /><span>${anteprima(a)
+        ? html`<button class="link file-link" onClick=${() => setAperto(a)} title="Apri l'anteprima">${a.nome}</button>`
+        : html`<a class="file-link" href=${`/api/allegati/${a.id}`} download=${a.nome}>${a.nome}</a>`} <small class="muted">${fsize(a.dimensione || 0)} · ${fdate(a.creato.slice(0, 10))}</small></span>
+      ${anteprima(a) && html`<button class="icon-btn" onClick=${() => setAperto(a)} aria-label=${`Visualizza ${a.nome}`} title="Visualizza"><${Icon} name="eye" /></button>`}
       <a class="icon-btn" href=${`/api/allegati/${a.id}`} download=${a.nome} aria-label=${`Scarica ${a.nome}`}><${Icon} name="download" /></a>
       <button class="icon-btn" onClick=${(e) => remove(e, a)} aria-label=${`Elimina ${a.nome}`}><${Icon} name="trash" /></button>
     </div>`)}</div>`}
+    ${aperto && html`<${Viewer} allegato=${aperto} onClose=${() => setAperto(null)} />`}
   </section>`;
 }
 
