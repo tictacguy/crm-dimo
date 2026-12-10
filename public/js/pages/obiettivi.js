@@ -1,5 +1,6 @@
 import { html, useState, useMemo } from '/vendor/preact.js';
-import { Icon, PageHead, StatCard, Meter, Modal, Field, NumInput, DateInput, TextInput, Combo, Empty, eur, fdate, today } from '../ui.js';
+import { Icon, PageHead, StatCard, Meter, Modal, Field, NumInput, DateInput, TextInput, Combo, Segmented, Empty, eur, fdate, today } from '../ui.js';
+import { ObiettiviBeni } from './obiettivi-beni.js';
 import { useData, derived, saveObiettivo, saveRecord, deleteRecord } from '../store.js';
 import { riepilogoAnno, riepilogoTutto, calcPratica, competenza, isFirmata, isKO } from '../calc.js';
 
@@ -13,7 +14,7 @@ function InlineNum({ value, onSave, label }) {
   return html`<input class="input num inline" type="number" step="any" aria-label=${label} value=${v ?? value ?? ''} onInput=${(e) => setV(e.target.value)} onBlur=${commit} onKeyDown=${(e) => e.key === 'Enter' && e.target.blur()} />`;
 }
 
-export function Obiettivi() {
+export function Obiettivi({ query }) {
   const data = useData();
   const d = derived();
   const anni = useMemo(() => {
@@ -21,6 +22,7 @@ export function Obiettivi() {
     return [...s].sort((a, b) => b - a);
   }, [data]);
   const [anno, setAnno] = useState(new Date().getFullYear());
+  const [vista, setVista] = useState(query?.get('vista') === 'beni' ? 'beni' : 'provvigioni');
   const [incasso, setIncasso] = useState(null);
   // anno 0 = "Tutto": una riga per anno; gli obiettivi si modificano scegliendo il singolo anno.
   const r = useMemo(() => {
@@ -41,10 +43,11 @@ export function Obiettivi() {
   const maxCliente = perCliente[0]?.v || 1;
 
   return html`<div class="page">
-    <${PageHead} icon="target" crumb="Obiettivi" title=${anno ? `Obiettivi ${anno}` : 'Obiettivi · tutti gli anni'} sub="Provvigioni agente: firmato, in lavorazione e incassato rispetto agli obiettivi"
-      actions=${html`<label class="date-chip"><${Icon} name="calendar" /><select value=${anno} onChange=${(e) => setAnno(Number(e.target.value))} aria-label="Anno">${anni.map((a) => html`<option value=${a}>Anno ${a}</option>`)}<option value="0">Tutto</option></select></label>`} />
+    <${PageHead} icon="target" crumb="Obiettivi" title=${anno ? `Obiettivi ${anno}` : 'Obiettivi · tutti gli anni'}
+      sub=${vista === 'beni' ? 'Valore dei beni firmati rispetto agli obiettivi, in totale e per settore' : 'Provvigioni agente: firmato, in lavorazione e incassato rispetto agli obiettivi'}
+      actions=${html`<${Segmented} value=${vista} onInput=${setVista} options=${[['provvigioni', 'Provvigioni'], ['beni', 'Valore beni']]} /><label class="date-chip"><${Icon} name="calendar" /><select value=${anno} onChange=${(e) => setAnno(Number(e.target.value))} aria-label="Anno">${anni.map((a) => html`<option value=${a}>Anno ${a}</option>`)}<option value="0">Tutto</option></select></label>`} />
 
-    <div class="stats">
+    ${vista === 'beni' ? html`<${ObiettiviBeni} anno=${anno} />` : html`<div class="stats">
       <div class="stat card goal-card">
         <div class="stat-main"><span class="stat-label">${anno ? 'Obiettivo annuale (firmato)' : 'Somma obiettivi annuali'}</span>
           ${anno ? html`<${InlineNum} label="Obiettivo annuale" value=${data.obiettivi.find((o) => o.anno === anno && o.mese === 0)?.importo ?? null} onSave=${(v) => saveObiettivo(anno, 0, v)} />` : html`<strong class="stat-value">${eur(r.obiettivoAnnuale, false)}</strong>`}
@@ -98,6 +101,7 @@ export function Obiettivi() {
           <td class="c"><button class="icon-btn" onClick=${(e) => { e.stopPropagation(); confirm('Eliminare questo incasso?') && deleteRecord('incassi', i.id); }} aria-label="Elimina"><${Icon} name="trash" /></button></td></tr>`)}</tbody>
       </table></div>` : html`<${Empty} icon="wallet" title="Nessun incasso registrato" />`}
     </div>
+    `}
     ${incasso && html`<${IncassoForm} value=${incasso} onClose=${() => setIncasso(null)} />`}
   </div>`;
 }

@@ -1,9 +1,10 @@
 import { html, useState, useMemo, useEffect } from '/vendor/preact.js';
-import { Icon, PageHead, Badge, Drawer, Field, TextInput, TextArea, DateInput, Select, YesNo, MultiInput, Empty, eur, fdate, norm, today, addDays, ago, fsize, clienteKind, praticaKind } from '../ui.js';
-import { useData, derived, saveRecord, deleteRecord, go, back, api, uploadAllegati, deleteAllegato, logEvento } from '../store.js';
+import { Icon, PageHead, Badge, Drawer, Field, TextInput, TextArea, DateInput, Select, YesNo, MultiInput, Empty, eur, fdate, norm, today, addDays, ago, clienteKind, praticaKind } from '../ui.js';
+import { useData, derived, saveRecord, deleteRecord, go, back, api, logEvento } from '../store.js';
 import { STATI_CLIENTE, STATI_PRATICA, FORME_GIURIDICHE, formaDaNome, calcPratica, daRichiamare, GIORNI_RICHIAMO } from '../calc.js';
 import { TabellaOfferte, OffertaForm } from './fornitori.js';
 import { DocumentiCliente } from './documenti.js';
+import { Allegati, ListaAllegati } from './allegati.js';
 
 const PAGE = 100;
 const CHIUSI = ['non_interessato', 'chiuso_perso'];
@@ -123,7 +124,7 @@ function ClienteForm({ cliente, onClose }) {
   const pratiche = cliente ? d.praticheByCliente.get(cliente.id) || [] : [];
   const attivita = cliente ? data.attivita.filter((a) => a.cliente_id === cliente.id).sort((a, b) => b.data.localeCompare(a.data)) : [];
   const richiamo = cliente && daRichiamare(cliente, oggi);
-  const offerte = cliente ? data.offerte.filter((o) => o.cliente_id === cliente.id) : [];
+  const offerte = cliente ? data.offerte.filter((o) => o.cliente_id === cliente.id && !o.pratica_id) : [];
   const [offerta, setOfferta] = useState(null);
 
   const save = async () => {
@@ -193,15 +194,22 @@ function ClienteForm({ cliente, onClose }) {
     </section>
     <${DocumentiCliente} clienteId=${cliente?.id} forma=${c.forma_giuridica} email=${c.email} ragioneSociale=${c.ragione_sociale} />
     ${cliente && html`<section class="form-section">
-      <h3>Pratiche (${pratiche.length})</h3>
-      ${pratiche.length ? html`<div class="list">${pratiche.map((p) => html`<a class="list-row" href=${`#/pratiche/${p.id}`}>
-        <${Icon} name="file" class="muted" /><span><strong>${p.tipologia_bene || 'Pratica'}</strong> <small class="muted">${[p.numero && `n. ${p.numero}`, p.banca, p.anno].filter(Boolean).join(' · ')}</small></span>
-        <${Badge} kind=${praticaKind(p.stato)}>${STATI_PRATICA[p.stato]}</${Badge}><span class="tab">${eur(calcPratica(p, d.extraBy.get(p.id) || []).totaleAgente)}</span></a>`)}</div>`
+      <h3>Documenti del cliente (${data.allegati.filter((a) => a.cliente_id === cliente.id && !a.pratica_id).length})</h3>
+      <${Allegati} clienteId=${cliente.id} testo="Trascina qui i documenti del cliente o clicca per sceglierli" hint="Visura, documenti d'identità, bilanci… Le offerte si allegano nella pratica" />
+    </section>
+    <section class="form-section">
+      <h3>Pratiche e offerte (${pratiche.length})</h3>
+      ${pratiche.length ? html`<div class="list">${pratiche.map((p) => html`<div class="pratica-item" key=${p.id}>
+        <a class="list-row" href=${`#/pratiche/${p.id}`}>
+          <${Icon} name="file" class="muted" /><span><strong>${p.tipologia_bene || 'Pratica'}</strong> <small class="muted">${[p.numero && `n. ${p.numero}`, p.banca, p.anno].filter(Boolean).join(' · ')}</small></span>
+          <${Badge} kind=${praticaKind(p.stato)}>${STATI_PRATICA[p.stato]}</${Badge}><span class="tab">${eur(calcPratica(p, d.extraBy.get(p.id) || []).totaleAgente)}</span></a>
+        <${OffertaDellaPratica} pratica=${p} onOpen=${setOfferta} />
+      </div>`)}</div>`
       : html`<p class="muted">Nessuna pratica per questo cliente.</p>`}
     </section>
     <section class="form-section">
-      <div class="section-head"><h3>Offerte fornitori (${offerte.length})</h3><button class="btn sm" onClick=${() => setOfferta({ cliente_id: cliente.id })}><${Icon} name="plus" />Nuova offerta</button></div>
-      ${offerte.length ? html`<${TabellaOfferte} offerte=${offerte} onOpen=${setOfferta} senza="cliente" />` : html`<p class="muted">Nessuna offerta collegata a questo cliente.</p>`}
+      <div class="section-head"><h3>Offerte senza pratica (${offerte.length})</h3><button class="btn sm" onClick=${() => setOfferta({ cliente_id: cliente.id })}><${Icon} name="plus" />Nuova offerta</button></div>
+      ${offerte.length ? html`<${TabellaOfferte} offerte=${offerte} onOpen=${setOfferta} senza="cliente" />` : html`<p class="muted">Nessuna offerta in attesa: quelle già trasformate in pratica sono sotto la pratica.</p>`}
       ${offerta && html`<${OffertaForm} offerta=${offerta} onClose=${() => setOfferta(null)} />`}
     </section>
     <section class="form-section">
@@ -215,67 +223,21 @@ function ClienteForm({ cliente, onClose }) {
         <input type="checkbox" checked=${!!a.completata} onChange=${() => saveRecord('attivita', { id: a.id, completata: a.completata ? 0 : 1 }, null)} aria-label="Completata" />
         <span class=${a.completata ? 'done' : ''}>${a.titolo}</span><small class="muted">${fdate(a.data)}</small></div>`)}</div>
     </section>
-    <${Allegati} cliente=${cliente} />
     <${Timeline} cliente=${cliente} />`}
   </${Drawer}>`;
 }
 
-const anteprima = (a) => /pdf|image\/(png|jpe?g|gif|webp)/i.test(a.mime || '') || /\.(pdf|png|jpe?g|gif|webp)$/i.test(a.nome);
-
-/** Visualizzatore integrato per PDF e immagini, sopra la scheda del cliente. */
-function Viewer({ allegato, onClose }) {
-  useEffect(() => {
-    // Esc chiude solo il visualizzatore, non anche la scheda sotto.
-    const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } };
-    addEventListener('keydown', onKey, true);
-    return () => removeEventListener('keydown', onKey, true);
-  }, []);
-  const src = `/api/allegati/${allegato.id}?inline=1`;
-  const img = /^image\//i.test(allegato.mime || '') || /\.(png|jpe?g|gif|webp)$/i.test(allegato.nome);
-  return html`<div class="overlay center viewer-overlay" onMouseDown=${(e) => e.target === e.currentTarget && onClose()}>
-    <div class="viewer" role="dialog" aria-modal="true" aria-label=${allegato.nome}>
-      <header class="drawer-head"><div><h2 class="clip-line">${allegato.nome}</h2><p class="muted">${fsize(allegato.dimensione || 0)} · caricato il ${fdate(allegato.creato.slice(0, 10))}</p></div>
-        <div class="actions"><a class="btn sm" href=${`/api/allegati/${allegato.id}`} download=${allegato.nome}><${Icon} name="download" />Scarica</a>
-        <button class="icon-btn" onClick=${onClose} aria-label="Chiudi"><${Icon} name="x" /></button></div></header>
-      <div class="viewer-body">${img ? html`<img src=${src} alt=${allegato.nome} />` : html`<iframe src=${src} title=${allegato.nome}></iframe>`}</div>
-    </div>
-  </div>`;
-}
-
-function Allegati({ cliente }) {
+/** Riepilogo dell'offerta sotto la pratica nella scheda cliente: offerte del fornitore e file allegati alla pratica. */
+function OffertaDellaPratica({ pratica, onOpen }) {
   const data = useData();
-  const [aperto, setAperto] = useState(null);
-  const [busy, setBusy] = useState(false);
-  const [drag, setDrag] = useState(false);
-  const list = data.allegati.filter((a) => a.cliente_id === cliente.id);
-  const upload = async (files) => {
-    if (!files.length) return;
-    setBusy(true);
-    try { await uploadAllegati(cliente.id, files); } finally { setBusy(false); }
-  };
-  const remove = (e, a) => {
-    e.preventDefault();
-    if (confirm(`Eliminare l'allegato "${a.nome}"?`)) deleteAllegato(a);
-  };
-  return html`<section class="form-section">
-    <h3>Allegati (${list.length})</h3>
-    <label class=${`dropzone compact ${drag ? 'drag' : ''}`} onDragOver=${(e) => { e.preventDefault(); setDrag(true); }} onDragLeave=${() => setDrag(false)}
-      onDrop=${(e) => { e.preventDefault(); setDrag(false); upload([...e.dataTransfer.files]); }}>
-      <input type="file" multiple disabled=${busy} onChange=${(e) => { const files = [...e.target.files]; e.target.value = ''; upload(files); }} />
-      <${Icon} name="clip" size=${18} />
-      <strong>${busy ? 'Caricamento in corso…' : 'Trascina qui i file o clicca per sceglierli'}</strong>
-      <small class="muted">Contratti, documenti, preventivi… anche più file insieme (max 25 MB ciascuno)</small>
-    </label>
-    ${list.length > 0 && html`<div class="list">${list.map((a) => html`<div class="list-row" key=${a.id}>
-      <${Icon} name="file" class="muted" /><span>${anteprima(a)
-        ? html`<button class="link file-link" onClick=${() => setAperto(a)} title="Apri l'anteprima">${a.nome}</button>`
-        : html`<a class="file-link" href=${`/api/allegati/${a.id}`} download=${a.nome}>${a.nome}</a>`} <small class="muted">${fsize(a.dimensione || 0)} · ${fdate(a.creato.slice(0, 10))}</small></span>
-      ${anteprima(a) && html`<button class="icon-btn" onClick=${() => setAperto(a)} aria-label=${`Visualizza ${a.nome}`} title="Visualizza"><${Icon} name="eye" /></button>`}
-      <a class="icon-btn" href=${`/api/allegati/${a.id}`} download=${a.nome} aria-label=${`Scarica ${a.nome}`}><${Icon} name="download" /></a>
-      <button class="icon-btn" onClick=${(e) => remove(e, a)} aria-label=${`Elimina ${a.nome}`}><${Icon} name="trash" /></button>
-    </div>`)}</div>`}
-    ${aperto && html`<${Viewer} allegato=${aperto} onClose=${() => setAperto(null)} />`}
-  </section>`;
+  const d = derived();
+  const offerte = data.offerte.filter((o) => o.pratica_id === pratica.id);
+  const files = data.allegati.filter((a) => a.pratica_id === pratica.id);
+  if (!offerte.length && !files.length) return html`<p class="pratica-offerta muted"><${Icon} name="clip" size=${14} />Nessuna offerta allegata · <a href=${`#/pratiche/${pratica.id}`}>aggiungila nella pratica</a></p>`;
+  return html`<div class="pratica-offerta">
+    ${offerte.map((o) => html`<button type="button" class="link" key=${o.id} onClick=${() => onOpen(o)}><${Icon} name="clip" size=${14} />Offerta ${d.fornitoriById.get(o.fornitore_id)?.ragione_sociale ?? ''} del ${fdate(o.data)}${o.importo ? ` · ${eur(o.importo, false)}` : ''}</button>`)}
+    <${ListaAllegati} list=${files} removable=${false} />
+  </div>`;
 }
 
 const EVENTO_ICON = { chiamata: 'phone', nota: 'note', modifica: 'edit', pratica: 'file', attivita: 'calendar', allegato: 'clip' };

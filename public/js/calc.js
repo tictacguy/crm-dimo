@@ -363,3 +363,41 @@ export const gruppoSocieta = (forma) => Object.entries(GRUPPI_SOCIETA).find(([, 
 export const righeDocumenti = (testo) => String(testo ?? '').split('\n').map((x) => x.trim()).filter(Boolean);
 /** Testo pronto da incollare in un'email o in WhatsApp. */
 export const testoDocumenti = (gruppo, testo) => `Documenti da preparare (${GRUPPI_SOCIETA[gruppo].titolo.toLowerCase()}):\n${righeDocumenti(testo).map((r) => `- ${r}`).join('\n')}`;
+
+// ---------- Obiettivi sul valore dei beni ----------
+/**
+ * Valore dei beni dell'anno, mese per mese e per settore: firmato e in lavorazione (escluse perse e bocciate),
+ * più il firmato dell'anno prima per settore. Le pratiche senza mese contano nei totali ma non nel grafico.
+ */
+export function riepilogoBeni(pratiche, anno) {
+  const mesi = MESI.map((nome, i) => ({ mese: i + 1, nome, firmato: 0, lavorazione: 0 }));
+  const senzaMese = { firmato: 0, lavorazione: 0 };
+  const settori = new Map();
+  const settore = (k) => settori.get(k) ?? settori.set(k, { nome: k, firmato: 0, lavorazione: 0, prec: 0 }).get(k);
+  let prec = 0;
+  for (const p of pratiche) {
+    if (isKO(p)) continue;
+    const c = competenza(p);
+    const v = n(p.valore_bene);
+    if (c.anno === anno - 1 && isFirmata(p)) { prec += v; settore(categoriaBene(p)).prec += v; continue; }
+    if (c.anno !== anno) continue;
+    const k = isFirmata(p) ? 'firmato' : 'lavorazione';
+    (c.mese ? mesi[c.mese - 1] : senzaMese)[k] += v;
+    settore(categoriaBene(p))[k] += v;
+  }
+  const tot = (k) => mesi.reduce((s, m) => s + m[k], 0) + senzaMese[k];
+  return { mesi, senzaMese, firmato: tot('firmato'), lavorazione: tot('lavorazione'), prec, settori };
+}
+
+/** Firmato e obiettivo sul valore dei beni per ogni anno (vista "Tutto"). */
+export function beniPerAnno(pratiche, obiettiviBeni) {
+  const anni = new Map();
+  const riga = (a) => anni.get(a) ?? anni.set(a, { anno: a, firmato: 0, lavorazione: 0, obiettivo: 0 }).get(a);
+  for (const p of pratiche) {
+    const a = competenza(p).anno;
+    if (!a || isKO(p)) continue;
+    riga(a)[isFirmata(p) ? 'firmato' : 'lavorazione'] += n(p.valore_bene);
+  }
+  for (const o of obiettiviBeni) if (o.categoria === '') riga(o.anno).obiettivo = n(o.importo);
+  return [...anni.values()].sort((a, b) => b.anno - a.anno);
+}

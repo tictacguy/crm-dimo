@@ -9,6 +9,7 @@ import { exportWorkbook, exportPratica, exportPraticaPdf } from './exporter.js';
 import { createPolizze } from './polizze/index.js';
 import { logEvento, diffTesto, praticaNome, oggiItalia } from './eventi.js';
 import { ask, assistantConfigured, assistantModel } from './assistant.js';
+import { CATEGORIE_BENE } from '../public/js/calc.js';
 import { createUpdater, RESTART_CODE } from './updater.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -119,6 +120,11 @@ function savePratica(body, id) {
       db.prepare('DELETE FROM pratica_extra WHERE pratica_id = ?').run(id);
       for (const e of extra) insert(db, 'pratica_extra', clean('pratica_extra', { ...e, pratica_id: id }));
     }
+    // I file dell'offerta seguono la pratica se cambia cliente; senza cliente tornano documenti del cliente precedente.
+    if (before && before.cliente_id !== after.cliente_id) {
+      if (after.cliente_id) db.prepare('UPDATE allegati SET cliente_id = ? WHERE pratica_id = ?').run(after.cliente_id, id);
+      else db.prepare('UPDATE allegati SET pratica_id = NULL WHERE pratica_id = ?').run(id);
+    }
     return {
       pratica: after,
       extra: db.prepare('SELECT * FROM pratica_extra WHERE pratica_id = ?').all(id),
@@ -149,6 +155,11 @@ async function allegati(req, res, url, id) {
   if (m === 'POST' && id === undefined) {
     const clienteId = Number(url.searchParams.get('cliente_id'));
     if (!clienteRow(clienteId)) throw new HttpError(404, 'Cliente non trovato');
+    // Con pratica_id il file è l'offerta di quella pratica (che deve essere dello stesso cliente).
+    const praticaId = url.searchParams.get('pratica_id') ? Number(url.searchParams.get('pratica_id')) : null;
+    if (praticaId !== null && !db.prepare('SELECT 1 FROM pratiche WHERE id = ? AND cliente_id = ?').get(praticaId, clienteId)) {
+      throw new HttpError(404, 'Pratica non trovata per questo cliente');
+    }
     const nome = safeName(decodeURIComponent(req.headers['x-filename'] || ''));
     const buf = await readBody(req, MAX_ALLEGATO);
     if (!buf.length) throw new ValidationError('File vuoto');
@@ -156,9 +167,9 @@ async function allegati(req, res, url, id) {
     const file = crypto.randomUUID();
     fs.writeFileSync(path.join(ALLEGATI_DIR, file), buf);
     const mime = String(req.headers['content-type'] || 'application/octet-stream').slice(0, 100);
-    const newId = Number(db.prepare('INSERT INTO allegati (cliente_id, nome, mime, dimensione, file, creato) VALUES (?, ?, ?, ?, ?, ?)').run(clienteId, nome, mime, buf.length, file, new Date().toISOString()).lastInsertRowid);
-    logEvento(db, { cliente_id: clienteId, tipo: 'allegato', testo: `Allegato aggiunto: ${nome}` });
-    const row = db.prepare('SELECT id, cliente_id, nome, mime, dimensione, creato FROM allegati WHERE id = ?').get(newId);
+    const newId = Number(db.prepare('INSERT INTO allegati (cliente_id, pratica_id, nome, mime, dimensione, file, creato) VALUES (?, ?, ?, ?, ?, ?, ?)').run(clienteId, praticaId, nome, mime, buf.length, file, new Date().toISOString()).lastInsertRowid);
+    logEvento(db, { cliente_id: clienteId, pratica_id: praticaId, tipo: 'allegato', testo: `${praticaId ? 'Offerta allegata alla pratica' : 'Allegato aggiunto'}: ${nome}` });
+    const row = db.prepare('SELECT id, cliente_id, pratica_id, nome, mime, dimensione, creato FROM allegati WHERE id = ?').get(newId);
     return send(res, 201, { allegato: row, cliente: clienteRow(clienteId) });
   }
   const row = id !== undefined ? db.prepare('SELECT * FROM allegati WHERE id = ?').get(id) : null;
@@ -296,6 +307,18 @@ async function api(req, res, url) {
       db.prepare('INSERT INTO obiettivi (anno, mese, importo) VALUES (?, ?, ?) ON CONFLICT(anno, mese) DO UPDATE SET importo = excluded.importo').run(anno, mese, Number(importo));
     }
     return send(res, 200, db.prepare('SELECT * FROM obiettivi ORDER BY anno, mese').all());
+  }
+
+  if (resource === 'obiettivi_beni' && m === 'PUT') {
+    const { anno, categoria = '', importo } = await readJson(req);
+    if (!Number.isInteger(anno) || anno < 2000 || anno > 2100) throw new ValidationError('Anno non valido');
+    if (categoria !== '' && !CATEGORIE_BENE.includes(categoria)) throw new ValidationError('Settore non valido');
+    if (importo === null || importo === '') db.prepare('DELETE FROM obiettivi_beni WHERE anno = ? AND categoria = ?').run(anno, categoria);
+    else {
+      if (!Number.isFinite(Number(importo)) || Number(importo) < 0) throw new ValidationError('Importo non valido');
+      db.prepare('INSERT INTO obiettivi_beni (anno, categoria, importo) VALUES (?, ?, ?) ON CONFLICT(anno, categoria) DO UPDATE SET importo = excluded.importo').run(anno, categoria, Number(importo));
+    }
+    return send(res, 200, db.prepare('SELECT * FROM obiettivi_beni ORDER BY anno, categoria').all());
   }
 
   if (resource === 'import' && m === 'POST') {

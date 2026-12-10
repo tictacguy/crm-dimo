@@ -644,3 +644,32 @@ details { margin-top: 8px; font-size: 13px; }
 .bank-docs summary { cursor: pointer; font-weight: 500; }
 .bank-docs .doc-list { font-size: 13px; gap: 4px; margin: 8px 0 10px; }
 .doc-banca { max-width: 320px; margin-bottom: 12px; }
+
+/* Obiettivi sul valore dei beni */
+.inline-euro { width: 170px; }
+.inline-euro .input.inline { width: 100%; max-width: none; padding-right: 26px; }
+.goal-card .inline-euro { width: 210px; margin: 2px 0 6px; }
+.goal-card .inline-euro .input.inline { margin: 0; }
+td .inline-euro { margin-left: auto; width: 140px; }
+.tooltip.wide { width: 250px; }
+.card-head .input.narrow, .section-head .input.narrow { width: 220px; height: 32px; }
+.meter-row { display: flex; align-items: center; gap: 8px; min-width: 140px; }
+.meter-row .tab { font-size: 12px; min-width: 34px; text-align: right; }
+.w-meter { width: 180px; }
+.pad-x { padding: 0 16px 14px; }
+.chart .goal-line { stroke: #555; stroke-width: 1; }
+.chart .goal-label { font-size: 11px; fill: #333; font-weight: 600; }
+.chart .proiezione { stroke: var(--orange); stroke-width: 2; stroke-dasharray: 5 4; }
+.chart .crosshair { stroke: #bbb; stroke-width: 1; }
+.sw.line.orange-line { border-top-color: var(--orange); }
+.tooltip .pos { color: var(--good); font-weight: 600; margin-top: 4px; }
+.tooltip .neg { color: var(--bad); font-weight: 600; margin-top: 4px; }
+.beni-goal { margin-left: auto; font-size: 13px; color: var(--blue); }
+
+/* Scheda cliente: sotto ogni pratica il riepilogo della sua offerta */
+.pratica-item { display: flex; flex-direction: column; gap: 4px; }
+.pratica-offerta { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin: 0 0 4px 28px; font-size: 13px; }
+.pratica-offerta .link { display: inline-flex; align-items: center; gap: 6px; }
+p.pratica-offerta { flex-direction: row; align-items: center; gap: 6px; font-size: 12px; }
+.pratica-offerta .list { align-self: stretch; }
+.pratica-offerta .list-row { padding: 5px 8px; background: #fff; }

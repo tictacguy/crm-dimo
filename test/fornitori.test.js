@@ -94,3 +94,85 @@ test('tipologia di società suggerita dalla ragione sociale', () => {
   assert.equal(formaDaNome('C.O.M SERVICE'), null);
   assert.throws(() => clean('clienti', { ragione_sociale: 'X', forma_giuridica: 'ltd' }), /Valore non ammesso/);
 });
+
+test('obiettivi valore beni: firmato e in lavorazione per mese e settore, anno precedente', async () => {
+  const { riepilogoBeni, beniPerAnno } = await import('../public/js/calc.js');
+  const p = (id, anno, mese, tipologia_bene, valore_bene, stato) => ({ id, anno, mese, tipo: 'leasing', stato, tipologia_bene, valore_bene });
+  const pratiche = [
+    p(1, 2026, 3, 'gru', 300000, 'conclusa'),
+    p(2, 2026, 5, 'piattaforma aerea', 100000, 'conclusa'),
+    p(3, 2026, 6, 'gru', 200000, 'in_elaborazione'),
+    p(4, 2026, null, 'escavatore', 50000, 'conclusa'),
+    p(5, 2026, 7, 'gru', 999999, 'persa'),
+    p(6, 2025, 4, 'gru', 150000, 'conclusa'),
+  ];
+  const r = riepilogoBeni(pratiche, 2026);
+  assert.equal(r.firmato, 450000, 'comprese le pratiche senza mese, escluse le perse');
+  assert.equal(r.lavorazione, 200000);
+  assert.equal(r.prec, 150000);
+  assert.equal(r.mesi[2].firmato, 300000);
+  assert.equal(r.senzaMese.firmato, 50000);
+  assert.deepEqual({ ...r.settori.get('Gru') }, { nome: 'Gru', firmato: 300000, lavorazione: 200000, prec: 150000 });
+  const anni = beniPerAnno(pratiche, [{ anno: 2026, categoria: '', importo: 2500000 }, { anno: 2026, categoria: 'Gru', importo: 1000000 }]);
+  assert.deepEqual(anni.map((a) => [a.anno, a.firmato, a.obiettivo]), [[2026, 450000, 2500000], [2025, 150000, 0]]);
+});
+
+test('offerta nella pratica: database esistenti migrati, eliminando la pratica file e offerte restano al cliente', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'crm-off-'));
+  try {
+    const file = path.join(dir, 'crm.sqlite');
+    // Schema di prima: allegati e offerte senza pratica_id.
+    const old = new DatabaseSync(file);
+    old.exec(`CREATE TABLE allegati (id INTEGER PRIMARY KEY AUTOINCREMENT, cliente_id INTEGER NOT NULL, nome TEXT NOT NULL, mime TEXT, dimensione INTEGER, file TEXT NOT NULL, creato TEXT NOT NULL);
+      CREATE TABLE offerte (id INTEGER PRIMARY KEY AUTOINCREMENT, fornitore_id INTEGER NOT NULL, cliente_id INTEGER, data TEXT NOT NULL, bene TEXT, importo REAL, stato TEXT NOT NULL, note TEXT);`);
+    old.close();
+    const db = openDb(file);
+    const c = insert(db, 'clienti', clean('clienti', { ragione_sociale: 'ROSSI SRL' }));
+    const p = insert(db, 'pratiche', clean('pratiche', { cliente_id: c, tipo: 'leasing', stato: 'in_attesa' }));
+    const f = insert(db, 'fornitori', clean('fornitori', { ragione_sociale: 'CTE' }));
+    const o = insert(db, 'offerte', clean('offerte', { fornitore_id: f, cliente_id: c, pratica_id: p, data: '2026-12-01', stato: 'accettata' }));
+    db.prepare("INSERT INTO allegati (cliente_id, pratica_id, nome, file, creato) VALUES (?, ?, 'offerta.pdf', 'x', '2026-12-10')").run(c, p);
+    db.prepare("INSERT INTO allegati (cliente_id, nome, file, creato) VALUES (?, 'visura.pdf', 'y', '2026-12-10')").run(c);
+    const all = loadAll(db);
+    assert.deepEqual(all.allegati.map((a) => [a.nome, a.pratica_id]).sort(), [['offerta.pdf', p], ['visura.pdf', null]]);
+
+    db.prepare('DELETE FROM pratiche WHERE id = ?').run(p);
+    const dopo = loadAll(db);
+    assert.equal(dopo.offerte.find((x) => x.id === o).pratica_id, null);
+    assert.ok(dopo.allegati.every((a) => a.pratica_id === null && a.cliente_id === c), 'i file restano documenti del cliente');
+    db.close();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('offerta nella pratica: un nuovo import dell\'Excel la ricollega alla stessa pratica', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'crm-reimp-'));
+  try {
+    const db = openDb(path.join(dir, 'crm.sqlite'));
+    const base = {
+      clienti: [{ _key: 1, ragione_sociale: 'ROSSI SRL' }],
+      pratiche: [{ _key: 'a', _cliente: 1, numero: 7, anno: 2026, tipologia_bene: 'GRU', tipo: 'leasing', stato: 'in_attesa' }, { _key: 'b', _cliente: 1, numero: 8, anno: 2026, tipologia_bene: 'CAMION', tipo: 'leasing', stato: 'in_attesa' }],
+      incassi: [], attivita: [], banche: [], tassi: [], obiettivi: [],
+    };
+    replaceAll(db, base);
+    const prima = loadAll(db);
+    const gru = prima.pratiche.find((p) => String(p.numero) === "7");
+    const f = insert(db, 'fornitori', clean('fornitori', { ragione_sociale: 'CTE' }));
+    insert(db, 'offerte', clean('offerte', { fornitore_id: f, cliente_id: gru.cliente_id, pratica_id: gru.id, data: '2026-12-01', stato: 'accettata' }));
+    db.prepare("INSERT INTO allegati (cliente_id, pratica_id, nome, file, creato) VALUES (?, ?, 'offerta.pdf', 'x', '2026-12-10')").run(gru.cliente_id, gru.id);
+
+    // Nuovo import con un cliente in più davanti: gli id di clienti e pratiche cambiano.
+    replaceAll(db, { ...base, clienti: [{ _key: 9, ragione_sociale: 'BIANCHI SPA' }, ...base.clienti], pratiche: [{ _key: 'z', _cliente: 9, numero: 1, anno: 2026, tipo: 'leasing', stato: 'in_attesa' }, ...base.pratiche] });
+    const dopo = loadAll(db);
+    const nuovaGru = dopo.pratiche.find((p) => String(p.numero) === "7");
+    assert.notEqual(nuovaGru.id, gru.id);
+    assert.equal(dopo.offerte[0].pratica_id, nuovaGru.id);
+    assert.equal(dopo.allegati[0].pratica_id, nuovaGru.id);
+    assert.equal(dopo.allegati[0].cliente_id, nuovaGru.cliente_id);
+    db.close();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

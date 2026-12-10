@@ -95,10 +95,12 @@ function Beni({ beni, anno, base, periodo }) {
   const schede = useMemo(() => new Map(data.fornitori.map((f) => [chiaveFornitore(f.ragione_sociale), f.id])), [data.fornitori]);
   const linkFornitore = (g) => (schede.has(chiaveFornitore(g.nome)) ? `#/fornitori/${schede.get(chiaveFornitore(g.nome))}` : `#/fornitori/nuovo?nome=${encodeURIComponent(g.nome)}`);
   const cosa = base === 'firmato' ? 'firmati' : 'firmati e in lavorazione';
+  const obiettivo = data.obiettivi_beni.find((o) => o.anno === anno && o.categoria === '')?.importo;
   if (!beni.pratiche) return null;
   return html`<div class="card">
     <div class="card-head"><h2>Beni ${cosa} ${periodo}</h2><small class="muted">${anno ? `Variazione rispetto al ${anno - 1}` : 'Escluse perse e bocciate'}</small></div>
-    <div class="beni-tot"><span class="riepilogo-tot tab">${eur(beni.valore, false)}</span><span class="muted">${beni.pratiche} pratiche · valore medio ${eur(beni.valore / beni.pratiche, false)}</span></div>
+    <div class="beni-tot"><span class="riepilogo-tot tab">${eur(beni.valore, false)}</span><span class="muted">${beni.pratiche} pratiche · valore medio ${eur(beni.valore / beni.pratiche, false)}</span>
+      ${anno && base === 'firmato' ? html`<a class="link beni-goal" href="#/obiettivi?vista=beni">${obiettivo ? `Obiettivo ${eur(obiettivo, false)} · ${Math.round((beni.valore / obiettivo) * 100)}% raggiunto` : 'Imposta un obiettivo sul valore dei beni'} →</a>` : null}</div>
     <div class="grid-2 even">
       <div><h3 class="sub-h">Per settore</h3><${BarreBeni} righe=${beni.categorie} anno=${anno} /></div>
       <div><h3 class="sub-h">Per fornitore</h3><${BarreBeni} righe=${beni.fornitori} anno=${anno} max=${8} link=${linkFornitore} /></div>

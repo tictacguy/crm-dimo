@@ -197,6 +197,7 @@ function FornitoreForm({ fornitore, nome, onClose, onOfferta }) {
 
 /** Offerta ricevuta da un fornitore: il cliente si può aggiungere anche dopo. */
 export function OffertaForm({ offerta, onClose }) {
+  const data = useData();
   const d = derived();
   const [o, setO] = useState(() => (offerta.id ? { ...offerta } : { data: today(), stato: 'ricevuta', ...offerta }));
   const set = (k) => (v) => setO((x) => ({ ...x, [k]: v }));
@@ -207,9 +208,11 @@ export function OffertaForm({ offerta, onClose }) {
     if (!o.data) { alert('Inserisci la data dell\'offerta.'); return false; }
     return true;
   };
+  const pratica = o.pratica_id ? data.pratiche.find((p) => p.id === o.pratica_id) : null;
   const save = async () => {
     if (!valida()) return;
-    await saveRecord('offerte', o, 'Offerta salvata');
+    // Un'offerta spostata su un altro cliente non può restare sulla pratica del cliente precedente.
+    await saveRecord('offerte', pratica && pratica.cliente_id !== o.cliente_id ? { ...o, pratica_id: null } : o, 'Offerta salvata');
     onClose();
   };
   const creaPratica = async () => {
@@ -225,7 +228,7 @@ export function OffertaForm({ offerta, onClose }) {
   };
   return html`<${Modal} title=${o.id ? 'Offerta' : 'Nuova offerta'} onClose=${onClose}
     footer=${html`${o.id && html`<button class="btn danger ghost" onClick=${remove}><${Icon} name="trash" />Elimina</button>`}<span class="grow"></span>
-      ${o.stato !== 'accettata' && html`<button class="btn" onClick=${creaPratica} title="Apre una nuova pratica con cliente, fornitore, bene e importo dell'offerta"><${Icon} name="file" />Crea pratica</button>`}
+      ${o.stato !== 'accettata' && !o.pratica_id && html`<button class="btn" onClick=${creaPratica} title="Apre una nuova pratica con cliente, fornitore, bene e importo dell'offerta"><${Icon} name="file" />Crea pratica</button>`}
       <button class="btn primary" onClick=${save}><${Icon} name="check" />Salva</button>`}>
     <div class="form-grid two">
       <${Field} label="Fornitore *"><${Combo} value=${o.fornitore_id} items=${d.fornitoriItems} onInput=${set('fornitore_id')} onCreate=${creaFornitore} placeholder="Cerca o crea fornitore…" /></${Field}>
@@ -235,6 +238,7 @@ export function OffertaForm({ offerta, onClose }) {
       <${Field} label="Cliente" hint="Puoi aggiungerlo anche dopo"><${Combo} value=${o.cliente_id} items=${d.clientiItems} onInput=${set('cliente_id')} onCreate=${creaCliente} placeholder="Cerca o crea cliente…" /></${Field}>
       <${Field} label="Stato"><${Select} value=${o.stato} onInput=${(v) => set('stato')(v || 'ricevuta')} placeholder=${false} options=${Object.entries(STATI_OFFERTA)} /></${Field}>
       <${Field} label="Note" span="full"><${TextArea} value=${o.note} onInput=${set('note')} /></${Field}>
+      ${pratica && html`<div class="field span-full"><span class="field-label">Pratica</span><span><a href=${`#/pratiche/${pratica.id}`} onClick=${onClose}>${pratica.tipologia_bene || 'Pratica'}${pratica.numero ? ` n. ${pratica.numero}` : ''}</a> · <button type="button" class="link" onClick=${() => set('pratica_id')(null)}>scollega</button></span></div>`}
     </div>
   </${Modal}>`;
 }

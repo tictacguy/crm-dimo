@@ -85,6 +85,7 @@ export const TABLES = {
   offerte: {
     fornitore_id: 'int!',
     cliente_id: 'int',
+    pratica_id: 'int',
     data: 'date!',
     bene: 'text',
     importo: 'num',
@@ -140,7 +141,7 @@ const FK = {
   pratica_extra: { pratica_id: 'pratiche(id) ON DELETE CASCADE' },
   incassi: { cliente_id: 'clienti(id) ON DELETE SET NULL', pratica_id: 'pratiche(id) ON DELETE SET NULL' },
   attivita: { cliente_id: 'clienti(id) ON DELETE SET NULL', pratica_id: 'pratiche(id) ON DELETE SET NULL' },
-  offerte: { fornitore_id: 'fornitori(id) ON DELETE CASCADE', cliente_id: 'clienti(id) ON DELETE SET NULL' },
+  offerte: { fornitore_id: 'fornitori(id) ON DELETE CASCADE', cliente_id: 'clienti(id) ON DELETE SET NULL', pratica_id: 'pratiche(id) ON DELETE SET NULL' },
 };
 
 export const DEFAULT_SETTINGS = {
@@ -168,14 +169,18 @@ export function openDb(file) {
     // Migrazione additiva: aggiunge le colonne nuove a database esistenti.
     const existing = new Set(db.prepare(`PRAGMA table_info(${table})`).all().map((r) => r.name));
     for (const [c, t] of Object.entries(cols)) {
-      if (!existing.has(c)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${c} ${sqlType(t)}`);
+      const fk = FK[table]?.[c];
+      if (!existing.has(c)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${c} ${sqlType(t)}${fk ? ` REFERENCES ${fk}` : ''}`);
     }
   }
   db.exec(`
     CREATE TABLE IF NOT EXISTS obiettivi (anno INTEGER NOT NULL, mese INTEGER NOT NULL CHECK (mese BETWEEN 0 AND 12), importo REAL NOT NULL, PRIMARY KEY (anno, mese));
+    -- Obiettivi sul valore dei beni firmati: categoria '' = totale, altrimenti un settore (CATEGORIE_BENE).
+    CREATE TABLE IF NOT EXISTS obiettivi_beni (anno INTEGER NOT NULL, categoria TEXT NOT NULL DEFAULT '', importo REAL NOT NULL, PRIMARY KEY (anno, categoria));
     CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
     CREATE TABLE IF NOT EXISTS eventi (id INTEGER PRIMARY KEY AUTOINCREMENT, cliente_id INTEGER NOT NULL REFERENCES clienti(id) ON DELETE CASCADE, pratica_id INTEGER, ts TEXT NOT NULL, tipo TEXT NOT NULL, testo TEXT);
-    CREATE TABLE IF NOT EXISTS allegati (id INTEGER PRIMARY KEY AUTOINCREMENT, cliente_id INTEGER NOT NULL REFERENCES clienti(id) ON DELETE CASCADE, nome TEXT NOT NULL, mime TEXT, dimensione INTEGER, file TEXT NOT NULL, creato TEXT NOT NULL);
+    -- pratica_id valorizzato = file dell'offerta di quella pratica; NULL = documento del cliente.
+    CREATE TABLE IF NOT EXISTS allegati (id INTEGER PRIMARY KEY AUTOINCREMENT, cliente_id INTEGER NOT NULL REFERENCES clienti(id) ON DELETE CASCADE, pratica_id INTEGER REFERENCES pratiche(id) ON DELETE SET NULL, nome TEXT NOT NULL, mime TEXT, dimensione INTEGER, file TEXT NOT NULL, creato TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS ix_eventi_cliente ON eventi(cliente_id, ts);
     CREATE INDEX IF NOT EXISTS ix_allegati_cliente ON allegati(cliente_id);
     CREATE INDEX IF NOT EXISTS ix_pratiche_cliente ON pratiche(cliente_id);
@@ -183,6 +188,9 @@ export function openDb(file) {
     CREATE INDEX IF NOT EXISTS ix_attivita_data ON attivita(data);
     CREATE INDEX IF NOT EXISTS ix_offerte_fornitore ON offerte(fornitore_id);
   `);
+  if (!db.prepare('PRAGMA table_info(allegati)').all().some((r) => r.name === 'pratica_id')) {
+    db.exec('ALTER TABLE allegati ADD COLUMN pratica_id INTEGER REFERENCES pratiche(id) ON DELETE SET NULL');
+  }
   return db;
 }
 
@@ -293,7 +301,8 @@ export function loadAll(db) {
     fornitori: all('fornitori', 'ragione_sociale COLLATE NOCASE'),
     offerte: all('offerte', 'data DESC, id DESC'),
     obiettivi: db.prepare('SELECT * FROM obiettivi ORDER BY anno, mese').all(),
-    allegati: db.prepare('SELECT id, cliente_id, nome, mime, dimensione, creato FROM allegati ORDER BY creato DESC').all(),
+    obiettivi_beni: db.prepare('SELECT * FROM obiettivi_beni ORDER BY anno, categoria').all(),
+    allegati: db.prepare('SELECT id, cliente_id, pratica_id, nome, mime, dimensione, creato FROM allegati ORDER BY creato DESC').all(),
     settings: getSettings(db),
   };
 }
@@ -301,7 +310,7 @@ export function loadAll(db) {
 /** Tabelle che arrivano dall'Excel, in ordine di eliminazione (prima i dipendenti). */
 const DATA_TABLES = ['pratica_extra', 'incassi', 'attivita', 'eventi', 'allegati', 'pratiche', 'clienti', 'banche', 'tassi', 'obiettivi'];
 /** Tabelle che esistono solo nel CRM: l'import le conserva, "elimina tutti i dati" no. */
-const SOLO_CRM = ['offerte', 'fornitori'];
+const SOLO_CRM = ['offerte', 'fornitori', 'obiettivi_beni'];
 
 /** Svuota tutti i dati del CRM (non le impostazioni). */
 export function clearAll(db) {
@@ -318,6 +327,9 @@ export function clearAll(db) {
 export function replaceAll(db, data) {
   transaction(db, () => {
     const keep = (t) => db.prepare(`SELECT x.*, c.ragione_sociale AS _nome FROM ${t} x JOIN clienti c ON c.id = x.cliente_id`).all();
+    // Offerte e file dell'offerta tornano sulla pratica equivalente (stesso cliente, numero, anno e bene).
+    const chiavePratica = (clienteId, p) => (p.numero == null ? null : [clienteId, p.numero, p.anno, p.tipologia_bene].join('|'));
+    const vecchiePratiche = new Map(db.prepare('SELECT p.id, p.numero, p.anno, p.tipologia_bene, c.ragione_sociale AS _nome FROM pratiche p JOIN clienti c ON c.id = p.cliente_id').all().map((p) => [p.id, p]));
     const allegati = keep('allegati');
     const eventi = keep('eventi');
     const offerte = keep('offerte');
@@ -335,17 +347,29 @@ export function replaceAll(db, data) {
       if (!byName.has(k)) byName.set(k, insert(db, 'clienti', clean('clienti', { ragione_sociale: nome })));
       return byName.get(k);
     };
-    const insA = db.prepare('INSERT INTO allegati (cliente_id, nome, mime, dimensione, file, creato) VALUES (?, ?, ?, ?, ?, ?)');
-    for (const a of allegati) insA.run(relink(a._nome), a.nome, a.mime, a.dimensione, a.file, a.creato);
+    const nuovePratiche = new Map();
+    for (const p of data.pratiche) {
+      const row = clean('pratiche', { ...p, cliente_id: clienteIds.get(p._cliente) ?? null });
+      const id = insert(db, 'pratiche', row);
+      const k = chiavePratica(row.cliente_id, row);
+      if (k) nuovePratiche.set(k, nuovePratiche.has(k) ? null : id); // chiave ambigua: non ricollego
+      for (const e of p.extra || []) insert(db, 'pratica_extra', clean('pratica_extra', { ...e, pratica_id: id }));
+    }
+    const praticaDi = (clienteId, vecchiaId) => {
+      const v = vecchiePratiche.get(vecchiaId);
+      return (v && nuovePratiche.get(chiavePratica(clienteId, v))) ?? null;
+    };
+    const insA = db.prepare('INSERT INTO allegati (cliente_id, pratica_id, nome, mime, dimensione, file, creato) VALUES (?, ?, ?, ?, ?, ?, ?)');
+    for (const a of allegati) {
+      const cid = relink(a._nome);
+      insA.run(cid, praticaDi(cid, a.pratica_id), a.nome, a.mime, a.dimensione, a.file, a.creato);
+    }
     const insE = db.prepare('INSERT INTO eventi (cliente_id, ts, tipo, testo) VALUES (?, ?, ?, ?)');
     for (const e of eventi) insE.run(relink(e._nome), e.ts, e.tipo, e.testo);
-    const updO = db.prepare('UPDATE offerte SET cliente_id = ? WHERE id = ?');
-    for (const o of offerte) updO.run(relink(o._nome), o.id);
-    const praticaIds = new Map();
-    for (const p of data.pratiche) {
-      const id = insert(db, 'pratiche', clean('pratiche', { ...p, cliente_id: clienteIds.get(p._cliente) ?? null }));
-      praticaIds.set(p._key, id);
-      for (const e of p.extra || []) insert(db, 'pratica_extra', clean('pratica_extra', { ...e, pratica_id: id }));
+    const updO = db.prepare('UPDATE offerte SET cliente_id = ?, pratica_id = ? WHERE id = ?');
+    for (const o of offerte) {
+      const cid = relink(o._nome);
+      updO.run(cid, praticaDi(cid, o.pratica_id), o.id);
     }
     for (const i of data.incassi) insert(db, 'incassi', clean('incassi', i));
     for (const a of data.attivita) insert(db, 'attivita', clean('attivita', a));

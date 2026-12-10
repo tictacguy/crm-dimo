@@ -109,6 +109,11 @@ export const deleteRecord = (table, id, okMsg = 'Eliminato') =>
       data.attivita = data.attivita.map((a) => (a[key] === id ? { ...a, [key]: null } : a));
       data.incassi = data.incassi.map((a) => (a[key] === id ? { ...a, [key]: null } : a));
     }
+    // Eliminata la pratica, offerte e file dell'offerta restano al cliente.
+    if (table === 'pratiche') {
+      data.offerte = data.offerte.map((o) => (o.pratica_id === id ? { ...o, pratica_id: null } : o));
+      data.allegati = data.allegati.map((a) => (a.pratica_id === id ? { ...a, pratica_id: null } : a));
+    }
     emit();
     refreshCliente(clienteId);
   }, okMsg);
@@ -117,22 +122,26 @@ export const savePratica = (p, extra, okMsg = 'Pratica salvata') =>
   guard(async () => {
     const { id, ...fields } = p;
     const r = id ? await api('PUT', `pratiche/${id}`, { ...fields, extra }) : await api('POST', 'pratiche', { ...fields, extra });
+    const pid = r.pratica.id;
+    const cid = r.pratica.cliente_id;
     data = {
       ...data,
       pratiche: id ? data.pratiche.map((x) => (x.id === id ? r.pratica : x)) : [r.pratica, ...data.pratiche],
-      extra: [...data.extra.filter((e) => e.pratica_id !== r.pratica.id), ...r.extra],
+      extra: [...data.extra.filter((e) => e.pratica_id !== pid), ...r.extra],
+      // Come sul server: i file dell'offerta seguono la pratica se cambia cliente.
+      allegati: data.allegati.map((a) => (a.pratica_id !== pid || a.cliente_id === cid ? a : cid ? { ...a, cliente_id: cid } : { ...a, pratica_id: null })),
     };
     mergeCliente(r.cliente);
     emit();
     return r.pratica;
   }, okMsg);
 
-/** Carica uno o più file come allegati del cliente (uno per richiesta, max 25 MB ciascuno). */
-export async function uploadAllegati(clienteId, files) {
+/** Carica uno o più file del cliente, o dell'offerta di una sua pratica (uno per richiesta, max 25 MB ciascuno). */
+export async function uploadAllegati(clienteId, files, praticaId) {
   let ok = 0;
   for (const f of files) {
     try {
-      const res = await fetch(`/api/allegati?cliente_id=${clienteId}`, {
+      const res = await fetch(`/api/allegati?cliente_id=${clienteId}${praticaId ? `&pratica_id=${praticaId}` : ''}`, {
         method: 'POST',
         headers: { 'X-CRM': '1', 'X-Filename': encodeURIComponent(f.name), 'Content-Type': f.type || 'application/octet-stream' },
         body: f,
@@ -171,6 +180,12 @@ export const saveSettings = (values) =>
     data = { ...data, settings: await api('PUT', 'settings', values) };
     emit();
   }, 'Impostazioni salvate');
+
+export const saveObiettivoBeni = (anno, categoria, importo) =>
+  guard(async () => {
+    data = { ...data, obiettivi_beni: await api('PUT', 'obiettivi_beni', { anno, categoria, importo }) };
+    emit();
+  }, 'Obiettivo salvato');
 
 export const saveObiettivo = (anno, mese, importo) =>
   guard(async () => {

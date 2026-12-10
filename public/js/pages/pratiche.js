@@ -1,7 +1,9 @@
 import { html, useState, useMemo } from '/vendor/preact.js';
 import { Icon, PageHead, Badge, Drawer, Field, TextInput, TextArea, NumInput, PctInput, DateInput, Select, YesNo, Segmented, Combo, Empty, StatoPicker, eur, pct, fdate, norm, today, praticaKind } from '../ui.js';
 import { useData, derived, savePratica, saveRecord, deleteRecord, go, back } from '../store.js';
-import { calcPratica, STATI_PRATICA, MESI, isFirmata, isKO, competenza, livelloPerBanca, n, categoriaBene, CATEGORIE_BENE, contratto, MESI_PREAVVISO } from '../calc.js';
+import { calcPratica, STATI_PRATICA, MESI, isFirmata, isKO, competenza, livelloPerBanca, n, categoriaBene, CATEGORIE_BENE, contratto, MESI_PREAVVISO, chiaveFornitore } from '../calc.js';
+import { TabellaOfferte, OffertaForm } from './fornitori.js';
+import { Allegati } from './allegati.js';
 
 const EXTRA_TIPI = ['Mandato', 'Sabatini', 'Iperammortamento', 'Mediazione', 'Altro'];
 const SORTS = {
@@ -123,8 +125,9 @@ export function PraticaForm({ pratica, clienteId, offerta, onClose }) {
     if (!p.cliente_id) return setErr('Seleziona o crea il cliente.');
     setSaving(true);
     try {
-      await savePratica(p, ex.filter((e) => e.importo));
-      if (offerta && offerta.stato !== 'accettata') await saveRecord('offerte', { id: offerta.id, stato: 'accettata' }, null);
+      const saved = await savePratica(p, ex.filter((e) => e.importo));
+      // Pratica nata da un'offerta: l'offerta diventa accettata e resta collegata alla pratica.
+      if (offerta) await saveRecord('offerte', { id: offerta.id, stato: 'accettata', pratica_id: saved.id, cliente_id: saved.cliente_id }, null);
       onClose();
     } catch { /* toast già mostrato */ } finally { setSaving(false); }
   };
@@ -195,6 +198,9 @@ export function PraticaForm({ pratica, clienteId, offerta, onClose }) {
           <${Field} label="Industria 4.0"><${YesNo} value=${p.industria40} onInput=${set('industria40')} /></${Field}>`}
       </div>
     </section>
+
+    ${pratica?.cliente_id ? html`<${OffertaPratica} pratica=${pratica} />`
+      : html`<section class="form-section"><h3>Offerta</h3><p class="muted">${offerta ? 'Salva la pratica: l\'offerta del fornitore verrà collegata automaticamente, poi potrai allegarne il PDF.' : 'Salva la pratica per allegare l\'offerta del fornitore.'}</p></section>`}
 
     <section class="form-section">
       <h3>Iter della pratica</h3>
@@ -272,6 +278,30 @@ export function PraticaForm({ pratica, clienteId, offerta, onClose }) {
       </div>
     </section>
   </${Drawer}>`;
+}
+
+/** Offerta della pratica: offerte del fornitore collegate e file (PDF) dell'offerta, separati dai documenti del cliente. */
+function OffertaPratica({ pratica }) {
+  const data = useData();
+  const d = derived();
+  const [offerta, setOfferta] = useState(null);
+  const collegate = data.offerte.filter((o) => o.pratica_id === pratica.id);
+  const libere = data.offerte.filter((o) => o.cliente_id === pratica.cliente_id && !o.pratica_id);
+  const collega = (id) => id && saveRecord('offerte', { id: Number(id), pratica_id: pratica.id, stato: 'accettata' }, 'Offerta collegata alla pratica');
+  const nuova = () => setOfferta({
+    cliente_id: pratica.cliente_id, pratica_id: pratica.id, stato: 'accettata', bene: pratica.tipologia_bene, importo: pratica.valore_bene,
+    fornitore_id: data.fornitori.find((f) => chiaveFornitore(f.ragione_sociale) === chiaveFornitore(pratica.fornitore))?.id,
+  });
+  return html`<section class="form-section">
+    <div class="section-head"><h3>Offerta</h3><div class="actions">
+      ${libere.length > 0 && html`<${Select} value="" onInput=${collega} class="input narrow" placeholder="Collega un'offerta del cliente…" aria-label="Collega un'offerta del cliente"
+        options=${libere.map((o) => [o.id, `${d.fornitoriById.get(o.fornitore_id)?.ragione_sociale ?? 'Offerta'} · ${fdate(o.data)}${o.importo ? ` · ${eur(o.importo, false)}` : ''}`])} />`}
+      <button class="btn sm" onClick=${nuova}><${Icon} name="plus" />Registra offerta</button></div></div>
+    ${collegate.length > 0 && html`<${TabellaOfferte} offerte=${collegate} onOpen=${setOfferta} senza="cliente" />`}
+    <${Allegati} clienteId=${pratica.cliente_id} praticaId=${pratica.id} testo="Trascina qui il PDF dell'offerta o clicca per sceglierlo"
+      hint="Offerta del fornitore, preventivo, condizioni… restano separati dai documenti del cliente" />
+    ${offerta && html`<${OffertaForm} offerta=${offerta} onClose=${() => setOfferta(null)} />`}
+  </section>`;
 }
 
 /** Barra di avanzamento del contratto con le tappe dei promemoria. */
